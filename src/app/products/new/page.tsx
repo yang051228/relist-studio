@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
+import { optimizePhoto } from '@/lib/optimize-photo';
 import { ImageRole } from '@/types/relist';
 import { Plus, Trash2, Sparkles, AlertCircle, Camera } from 'lucide-react';
 
@@ -93,6 +94,10 @@ export default function NewProductBatchPage() {
       return;
     }
 
+    if (validGroups.some(g => g.images.length > 12)) {
+      setErrorMsg('상품 하나당 사진은 최대 12장까지 등록해 주세요.');
+      return;
+    }
     setIsSubmitting(true);
 
     try {
@@ -111,12 +116,15 @@ export default function NewProductBatchPage() {
 
         for (let imgIdx = 0; imgIdx < group.images.length; imgIdx++) {
           const item = group.images[imgIdx];
-          const fileExt = item.file.name.split('.').pop() || 'jpg';
+          let optimized: File;
+          try { optimized = await optimizePhoto(item.file); }
+          catch { throw new Error(`상품 ${idx + 1}의 사진 ${imgIdx + 1}을 변환하지 못했습니다. 브라우저에서 열 수 있는 JPG, PNG, WebP 사진을 사용해 주세요.`); }
+          const fileExt = 'jpg';
           const filePath = `${user.id}/${batchId}/${group.tempId}_${Date.now()}_${imgIdx}.${fileExt}`;
 
           const { error: uploadErr } = await supabase.storage
             .from('product-images')
-            .upload(filePath, item.file);
+            .upload(filePath, optimized, { contentType: 'image/jpeg' });
 
           if (uploadErr) throw new Error(`이미지 업로드 실패: ${uploadErr.message}`);
 
@@ -155,7 +163,8 @@ export default function NewProductBatchPage() {
 
         if (insertErr) throw insertErr;
 
-        fetch('/api/analyze-product', {
+        try {
+        const response = await fetch('/api/analyze-product', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -164,6 +173,13 @@ export default function NewProductBatchPage() {
             demoMode,
           }),
         });
+        if (!response.ok) {
+          const result = await response.json().catch(() => ({}));
+          await supabase.from('products').update({ status: 'analysis_failed', ai_error: result.error || 'AI 분석 실패. 다시 시도해 주세요.' }).eq('id', insertedProduct.id).eq('seller_id', user.id).eq('status', 'analyzing');
+        }
+        } catch {
+          await supabase.from('products').update({ status: 'analysis_failed', ai_error: '분석 연결이 끊겼습니다. 다시 시도해 주세요.' }).eq('id', insertedProduct.id).eq('seller_id', user.id).eq('status', 'analyzing');
+        }
       }
 
       router.push(`/products/review?batchId=${batchId}`);
@@ -304,7 +320,7 @@ export default function NewProductBatchPage() {
         >
           <Sparkles className="w-4 h-4" />
           {isSubmitting
-            ? '이미지 업로드 및 분석 요청 중...'
+            ? '사진 최적화 및 상품별 순차 분석 중...'
             : `총 ${groups.filter((g) => g.images.length > 0).length}개 상품 AI 분석 시작`}
         </button>
       </div>
