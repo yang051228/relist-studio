@@ -1,3 +1,4 @@
+import { loadAiPhotos } from '@/lib/ai-photos';
 import { NextRequest, NextResponse } from 'next/server';
 import { GoogleGenAI, Type, Schema } from '@google/genai';
 import { createServerSupabase } from '@/lib/supabase/server';
@@ -133,18 +134,7 @@ export async function POST(req: NextRequest) {
     const photos = (Array.isArray(product.images) ? product.images : [])
       .map((img: {url: string; type: string}, image_index: number) => ({ ...img, image_index }))
       .filter((img: {type: string}) => img.type === 'full' || img.type === 'detail');
-    const imageParts = await Promise.all(photos.map(async (img: {url: string; image_index: number; type: string}) => {
-      const storageOrigin = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).origin;
-      const url = new URL(img.url);
-      if (url.origin !== storageOrigin || !url.pathname.startsWith('/storage/v1/object/')) throw new Error('허용되지 않은 사진 주소입니다.');
-      const res = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15000) });
-      if (!res.ok) throw new Error('사진을 불러올 수 없습니다.');
-      const mimeType = res.headers.get('content-type')?.split(';')[0] || '';
-      if (!['image/jpeg', 'image/png', 'image/webp'].includes(mimeType)) throw new Error('지원하지 않는 사진 형식입니다.');
-      const bytes = await res.arrayBuffer();
-      if (bytes.byteLength > 10 * 1024 * 1024) throw new Error('사진 용량이 너무 큽니다.');
-      return [{ text: '사진 번호: ' + img.image_index + ', 용도: ' + img.type }, { inlineData: { mimeType, data: Buffer.from(bytes).toString('base64') } }];
-    }));
+    const imageParts = await loadAiPhotos(photos as {url: string; type: string; image_index: number}[], img => img.image_index);
     const candidateModels = ['gemini-3.5-flash-lite', 'gemini-3.8-flash'];
     let response = null;
     let lastError: any = null;
@@ -153,11 +143,12 @@ export async function POST(req: NextRequest) {
       try {
         response = await ai.models.generateContent({
           model: modelName,
-          contents: [prompt, ...imageParts.flat()],
+          contents: [prompt, ...imageParts],
           config: {
             responseMimeType: 'application/json',
             responseSchema: copySchema,
             temperature: 0.4,
+            abortSignal: AbortSignal.timeout(25000),
           },
         });
         if (response?.text) break;
