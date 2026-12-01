@@ -1,3 +1,4 @@
+import { loadAiPhotos } from '@/lib/ai-photos';
 import { NextRequest, NextResponse } from 'next/server';
 import { GoogleGenAI, Type, Schema } from '@google/genai';
 import { createServerSupabase } from '@/lib/supabase/server';
@@ -187,24 +188,8 @@ export async function POST(req: NextRequest) {
       .eq('id', productId)
       .eq('seller_id', user.id);
 
-    const imageParts = await Promise.all(
-      images.map(async (img) => {
-        const url = new URL(img.url);
-        if (url.origin !== new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).origin || !url.pathname.startsWith('/storage/v1/object/')) throw new Error('허용되지 않은 사진 주소입니다.');
-        const res = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15000) });
-        if (!res.ok) {
-          throw new Error(`이미지 다운로드 실패 (상태코드 ${res.status})`);
-        }
-        const arrayBuffer = await res.arrayBuffer();
-        const base64 = Buffer.from(arrayBuffer).toString('base64');
-        const mimeType = res.headers.get('content-type')?.split(';')[0] || '';
-        if (!['image/jpeg', 'image/png', 'image/webp'].includes(mimeType) || arrayBuffer.byteLength > 10 * 1024 * 1024) throw new Error('지원하지 않는 사진 형식 또는 용량입니다.');
-        return [
-          { text: `[이미지 용도: ${img.type}]` },
-          { inlineData: { data: base64, mimeType } },
-        ];
-      })
-    );
+    if (images.length > 12) throw new Error('상품당 사진은 최대 12장까지 분석할 수 있습니다.');
+    const imageParts = await loadAiPhotos(images, (_, i) => i);
 
     const ai = new GoogleGenAI({ apiKey });
 
@@ -219,7 +204,7 @@ export async function POST(req: NextRequest) {
 5. 소재와 혼용률은 케어라벨에서만 확인하고, 전체 사진의 색감과 디테일 사진의 구조를 교차 확인하십시오. 라벨의 색은 의류 색상으로 사용하지 마십시오.
 6. 상하의 세트는 기존 분류 기타와 세부 품목 상하의 세트로 기록하십시오. 상충하거나 흐릿한 정보는 미확인으로 두고 confidence_notes에 확인할 사진과 항목을 적으십시오.`;
 
-    const contents = [prompt, ...imageParts.flat()];
+    const contents = [prompt, ...imageParts];
 
     // 가장 빠르고 안정적인 모델 순차 시도 (각 60초 대기)
     const candidateModels = ['gemini-3.5-flash-lite', 'gemini-3.8-flash'];
@@ -228,10 +213,10 @@ export async function POST(req: NextRequest) {
 
     for (const modelName of candidateModels) {
       try {
-        response = await callGeminiWithTimeout(ai, modelName, contents, 60000);
+        response = await callGeminiWithTimeout(ai, modelName, contents, 25000);
         if (response?.text) break;
       } catch (err: any) {
-        const msg = err?.name === 'AbortError' ? '60초 응답 초과' : (err?.message || '알 수 없는 오류');
+        const msg = err?.name === 'AbortError' ? '25초 응답 초과' : (err?.message || '알 수 없는 오류');
         errorLogs.push(`${modelName}: ${msg}`);
         console.warn(`모델 ${modelName} 실패:`, msg);
       }
