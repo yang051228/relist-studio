@@ -3,6 +3,7 @@
 import React, { useEffect, useState, useCallback, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
+import { recommendSize } from '@/lib/kidscloset-size';
 import { Product, ProductCategory } from '@/types/relist';
 import {
   CheckCircle2,
@@ -211,6 +212,7 @@ function ReviewWorkspaceContent() {
   }
 
   const activeCategory = (formState.category as ProductCategory) || '상의';
+  const recommendation = recommendSize(activeCategory, formState.measurements);
   const measurementFields = CATEGORY_MEASUREMENTS[activeCategory] || CATEGORY_MEASUREMENTS['상의'];
 
   return (
@@ -428,6 +430,12 @@ function ReviewWorkspaceContent() {
                       </div>
                     ))}
                   </div>
+                </div>
+
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm space-y-1">
+                  <p className="font-semibold text-emerald-900">키즈클로젯 실측 기준 추천</p>
+                  <p>{recommendation ? (recommendation.sizes.length ? recommendation.sizes.join(' / ') + ' 사이즈' : '모든 입력 실측에 일치하는 사이즈 없음 — 실물 검수 필요') : (activeCategory === '상의' || activeCategory === '하의' ? '실측을 두 항목 이상 입력해 주세요.' : '해당 품목의 별도 실측 기준표가 없어 자동 추천하지 않습니다.')}</p>
+                  <p className="text-xs text-slate-600">라벨 표기는 그대로 유지됩니다. 추천은 참고용이며 최종 판매 사이즈는 운영자가 판단해 주세요.</p>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
