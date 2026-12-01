@@ -124,6 +124,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: '분석할 상품 ID와 이미지가 필요합니다.' }, { status: 400 });
     }
 
+    const { data: ownedProduct, error: ownerError } = await supabase.from('products').select('images').eq('id', productId).eq('seller_id', user.id).single();
+    if (ownerError || !ownedProduct) {
+      targetProductId = null;
+      return NextResponse.json({ error: '상품 정보를 찾을 수 없습니다.' }, { status: 404 });
+    }
+    const storedImages = ownedProduct.images as ProductImage[];
+    if (!Array.isArray(storedImages) || !storedImages.length || images.some(img => !storedImages.some(stored => stored.url === img.url && stored.type === img.type))) {
+      targetProductId = null;
+      return NextResponse.json({ error: '등록된 상품 사진을 확인해 주세요.' }, { status: 400 });
+    }
+
     if (demoMode) {
       const demoResult: AIAnalysisResult = {
         brand: '미확인 (데모 모드)',
@@ -178,13 +189,16 @@ export async function POST(req: NextRequest) {
 
     const imageParts = await Promise.all(
       images.map(async (img) => {
-        const res = await fetch(img.url);
+        const url = new URL(img.url);
+        if (url.origin !== new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).origin || !url.pathname.startsWith('/storage/v1/object/')) throw new Error('허용되지 않은 사진 주소입니다.');
+        const res = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15000) });
         if (!res.ok) {
           throw new Error(`이미지 다운로드 실패 (상태코드 ${res.status})`);
         }
         const arrayBuffer = await res.arrayBuffer();
         const base64 = Buffer.from(arrayBuffer).toString('base64');
-        const mimeType = res.headers.get('content-type') || 'image/jpeg';
+        const mimeType = res.headers.get('content-type')?.split(';')[0] || '';
+        if (!['image/jpeg', 'image/png', 'image/webp'].includes(mimeType) || arrayBuffer.byteLength > 10 * 1024 * 1024) throw new Error('지원하지 않는 사진 형식 또는 용량입니다.');
         return [
           { text: `[이미지 용도: ${img.type}]` },
           { inlineData: { data: base64, mimeType } },
@@ -194,13 +208,16 @@ export async function POST(req: NextRequest) {
 
     const ai = new GoogleGenAI({ apiKey });
 
-    const prompt = `당신은 중고 및 빈티지 의류 상품화 전문 검수 AI입니다.
+    const prompt = `당신은 키즈클로젯 아동 중고 의류 상품화 전문 검수 AI입니다.
 제공된 사진들은 **단 하나의 의류 상품**을 다양한 각도(전체, 브랜드 라벨, 사이즈 라벨, 디테일, 하자)에서 촬영한 것입니다.
 
 [엄격한 분석 원칙]
 1. 사진에서 시각적으로 확인되지 않는 정보(흐릿한 라벨의 브랜드, 보이지 않는 혼용률, 표기 없는 사이즈)는 절대 추측하거나 지어내지 말고 반드시 "미확인"으로 반환하십시오.
 2. 사진만으로 정확한 cm 실측 수치, 정품 여부, 최종 판매 가능 여부를 단정 짓지 마십시오.
-3. 하자나 사용감은 사진에서 육안으로 관찰되는 객관적 현상만 기술하십시오.`;
+3. 하자나 사용감은 사진에서 육안으로 관찰되는 객관적 현상만 기술하십시오.
+4. 브랜드는 브랜드 라벨의 읽히는 글자, 사이즈는 사이즈 라벨의 실제 표기를 우선합니다. 로고 모양만으로 브랜드를 추정하지 말고, 연령과 신장 및 사이즈를 서로 변환하지 마십시오.
+5. 소재와 혼용률은 케어라벨에서만 확인하고, 전체 사진의 색감과 디테일 사진의 구조를 교차 확인하십시오. 라벨의 색은 의류 색상으로 사용하지 마십시오.
+6. 상하의 세트는 기존 분류 기타와 세부 품목 상하의 세트로 기록하십시오. 상충하거나 흐릿한 정보는 미확인으로 두고 confidence_notes에 확인할 사진과 항목을 적으십시오.`;
 
     const contents = [prompt, ...imageParts.flat()];
 
@@ -225,10 +242,15 @@ export async function POST(req: NextRequest) {
     }
 
     const analysis: AIAnalysisResult = JSON.parse(response.text);
+    for (const key of ['brand', 'labeled_size', 'category', 'sub_category', 'primary_color', 'secondary_color', 'pattern', 'material', 'observed_wear_or_defects', 'confidence_notes'] as const) {
+      if (typeof analysis[key] !== 'string' || !analysis[key].trim()) throw new Error('AI 분석 결과의 필수 정보가 누락되었습니다.');
+    }
+    if (!['상의', '하의', '외투', '원피스', '기타'].includes(analysis.category) || ![analysis.design_features, analysis.style_tags].every(v => Array.isArray(v) && v.every(s => typeof s === 'string'))) throw new Error('AI 분석 결과 형식이 올바르지 않습니다.');
 
     const { data: currentProduct } = await supabase
       .from('products')
       .select('metrics')
+      .eq('seller_id', user.id)
       .eq('id', productId)
       .single();
 
@@ -268,13 +290,16 @@ export async function POST(req: NextRequest) {
     if (targetProductId) {
       try {
         const supabase = await createServerSupabase();
+        const { data: { user } } = await supabase.auth.getUser();
+        if (!user) throw new Error('로그인이 필요합니다.');
         await supabase
           .from('products')
           .update({
             status: 'analysis_failed',
             ai_error: err.message || 'AI 이미지 분석 중 오류가 발생했습니다.',
           })
-          .eq('id', targetProductId);
+          .eq('id', targetProductId)
+          .eq('seller_id', user.id);
       } catch {}
     }
     return NextResponse.json(
