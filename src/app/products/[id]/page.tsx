@@ -16,6 +16,7 @@ function ProductDetailContent() {
   const [isGenerating, setIsGenerating] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [selectedImage, setSelectedImage] = useState(0);
 
   const fetchProduct = useCallback(async () => {
     if (!id) return;
@@ -35,6 +36,7 @@ function ProductDetailContent() {
 
   const handleGenerateCopy = async () => {
     if (!product) return;
+    if (postText && !window.confirm('기존 판매 게시글과 사진 문구를 새로 생성할까요?')) return;
     setIsGenerating(true);
     try {
       const res = await fetch('/api/generate-copy', {
@@ -66,7 +68,7 @@ function ProductDetailContent() {
       ...(markPublished ? { published_at: new Date().toISOString() } : {}),
     };
 
-    await supabase
+    const { error } = await supabase
       .from('products')
       .update({
         final_post_text: postText,
@@ -76,6 +78,11 @@ function ProductDetailContent() {
       })
       .eq('id', product.id);
 
+    if (error) {
+      alert('저장 실패: ' + error.message);
+      setIsSaving(false);
+      return;
+    }
     await fetchProduct();
     setIsSaving(false);
     if (markPublished) {
@@ -114,9 +121,9 @@ function ProductDetailContent() {
         <div className="lg:col-span-5 space-y-4">
           <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
             <div className="aspect-square bg-slate-100 rounded-lg overflow-hidden">
-              {product.images[0] && (
+              {product.images[selectedImage] && (
                 <img
-                  src={product.images[0].url}
+                  src={product.images[selectedImage].url}
                   alt="대표 사진"
                   className="w-full h-full object-contain"
                 />
@@ -124,12 +131,9 @@ function ProductDetailContent() {
             </div>
             <div className="grid grid-cols-4 gap-2">
               {product.images.map((img, i) => (
-                <img
-                  key={i}
-                  src={img.url}
-                  alt="상세"
-                  className="aspect-square object-cover rounded border border-slate-200"
-                />
+                <button key={i} type="button" onClick={() => setSelectedImage(i)} aria-label={`사진 ${i + 1} 보기`} aria-pressed={selectedImage === i} className="rounded border border-slate-200 overflow-hidden">
+                  <img src={img.url} alt={`사진 ${i + 1}`} className="aspect-square object-cover w-full" />
+                </button>
               ))}
             </div>
           </div>
@@ -153,7 +157,7 @@ function ProductDetailContent() {
             <div className="flex justify-between py-1">
               <span className="text-slate-500">판매 가격</span>
               <span className="font-bold text-indigo-600">
-                {product.price ? `${product.price.toLocaleString()}원` : '0원'}
+                {product.price ? `${product.price.toLocaleString()}원` : '가격 미정'}
               </span>
             </div>
           </div>
@@ -170,7 +174,7 @@ function ProductDetailContent() {
 
             <button
               type="button"
-              disabled={isGenerating}
+              disabled={isGenerating || isSaving}
               onClick={handleGenerateCopy}
               className="flex items-center justify-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-400 text-white rounded-lg text-sm font-semibold shrink-0"
             >
@@ -182,6 +186,26 @@ function ProductDetailContent() {
                 : '판매 게시글 생성'}
             </button>
           </div>
+
+          {product.generated_copy?.photo_captions?.length ? (
+            <section className="space-y-3">
+              <h2 className="font-bold text-slate-900">사진별 소개 문구</h2>
+              {product.generated_copy.photo_captions.map(caption => (
+                <div key={caption.image_index} className="flex gap-3 rounded-lg border p-3">
+                  {product.images[caption.image_index] && <img src={product.images[caption.image_index].url} alt={`사진 ${caption.image_index + 1}`} className="w-20 h-20 object-contain rounded" />}
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs text-slate-500">사진 {caption.image_index + 1}</p>
+                    <p className="font-semibold">{caption.headline}</p>
+                    <p className="text-sm">{caption.detail}</p>
+                    <button type="button" className="text-xs text-indigo-700 mt-2" onClick={async () => {
+                      try { await navigator.clipboard.writeText(caption.headline + '\n' + caption.detail); alert('문구를 복사했습니다.'); }
+                      catch { alert('복사하지 못했습니다.'); }
+                    }}>문구 복사</button>
+                  </div>
+                </div>
+              ))}
+            </section>
+          ) : null}
 
           {product.generated_copy?.title_candidates && (
             <div className="bg-slate-50 p-3.5 rounded-lg border border-slate-200 space-y-2">
@@ -212,7 +236,7 @@ function ProductDetailContent() {
           <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t">
             <button
               type="button"
-              disabled={isSaving || !postText}
+              disabled={isGenerating || isSaving || !postText}
               onClick={() => handleSaveText(false)}
               className="flex items-center gap-1.5 px-4 py-2.5 border border-slate-300 rounded-lg text-sm font-semibold text-slate-700 hover:bg-slate-50"
             >
@@ -232,7 +256,7 @@ function ProductDetailContent() {
 
             <button
               type="button"
-              disabled={isSaving || !postText}
+              disabled={isGenerating || isSaving || !postText}
               onClick={() => handleSaveText(true)}
               className="flex items-center gap-1.5 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-semibold"
             >
