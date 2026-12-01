@@ -6,6 +6,18 @@ import { GeneratedCopy } from '@/types/relist';
 const copySchema: Schema = {
   type: Type.OBJECT,
   properties: {
+    photo_captions: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          image_index: { type: Type.INTEGER },
+          headline: { type: Type.STRING },
+          detail: { type: Type.STRING },
+        },
+        required: ['image_index', 'headline', 'detail'],
+      },
+    },
     title_candidates: {
       type: Type.ARRAY,
       items: { type: Type.STRING },
@@ -30,6 +42,7 @@ const copySchema: Schema = {
     },
   },
   required: [
+    'photo_captions',
     'title_candidates',
     'intro_description',
     'spec_summary',
@@ -76,7 +89,7 @@ export async function POST(req: NextRequest) {
 
     const ai = new GoogleGenAI({ apiKey });
 
-    const prompt = `당신은 중고·빈티지 의류 상점의 전담 마케터입니다.
+    const prompt = `당신은 키즈클로젯의 아동 중고 의류 인스타그램 전담 마케터입니다.
 아래 [확정된 상품 정보]와 [판매자 상점 작성 규칙]을 엄격히 결합하여 바로 업로드 가능한 판매 게시글을 작성하세요.
 
 [확정된 상품 정보]
@@ -88,14 +101,14 @@ export async function POST(req: NextRequest) {
 - 디자인 특징: ${(product.design_features || []).join(', ')}
 - 패턴/스타일: ${product.pattern || ''} / ${(product.style_tags || []).join(', ')}
 - 소재: ${product.material || '미확인'}
-- 상태 등급: ${product.condition_grade || 'A'}
-- 하자 및 특이사항: ${product.defects || '특이사항 없음'}
+- 상태 등급: ${product.condition_grade || '미확인'}
+- 하자 및 특이사항: ${product.defects || '미확인'}
 - 판매 가격: ${product.price ? `${product.price.toLocaleString()}원` : '가격 미정'}
 
 [판매자 상점 작성 규칙]
-- 상점명: ${profile?.shop_name || 'Re:List 스토어'}
-- 상품명 스타일: ${profile?.title_style || '[브랜드] 핵심특징 품목명'}
-- 소개글 문체: ${profile?.tone_style || '친절하고 깔끔한 안내 문체'}
+- 상점명: ${profile?.shop_name || '키즈클로젯'}
+- 상품명 스타일: ${profile?.title_style || '색감이나 디자인을 살린 귀여운 한국어 별칭 + 품목명'}
+- 소개글 문체: ${profile?.tone_style || '가볍고 다정한 인스타그램 문체, 해요체, 과하지 않은 이모지'}
 - 실측 표기 방식: ${profile?.measurement_format || '단면 cm 기준 표기'}
 - 상태/하자 안내 방식: ${profile?.condition_format || '등급과 실물 상태 솔직 안내'}
 - 해시태그 규칙: ${profile?.hashtag_rule || '브랜드, 품목, 스타일 중심 5~8개'}
@@ -103,10 +116,32 @@ export async function POST(req: NextRequest) {
 - 고정 구매 방법: ${profile?.purchase_method || ''}
 - 필수 안내 문구: ${profile?.required_notice || ''}
 
+[사진별 문구]
+전체(full) 및 디테일(detail) 사진에만 사진별 headline(짧은 제목)과 detail(짧은 설명)을 각각 한 줄 생성하세요. image_index는 아래 0부터 시작하는 실제 사진 번호입니다. 사진에 보이는 색감, 포켓, 단추, 지퍼, 패턴 등을 구체적으로 설명하고 사진마다 소재를 반복하지 마세요. 브랜드/사이즈 라벨과 하자 기록용 사진에는 홍보 문구를 생성하지 마세요. 확인되지 않은 특징은 쓰지 마세요.
+
+[게시글 구성]
+상품명과 어울리는 이모지, 2~3문장의 가벼운 소개, 🔍 상품 정보, 상품명 |, 브랜드 |, 사이즈 |, 실측 |, 상태 |, 가격 | 순으로 확인된 정보만 작성합니다. 실측의 단위는 숫자마다 반복하지 마세요. 가격은 입력값만 사용하고 미정이면 가격 미정으로 표시하세요. 배송비나 구매 조건은 설정값 외에는 추정하지 마세요.
+기존 게시글 예시(문체만 참고, 상품 사실이나 가격을 복사하지 않음): ${JSON.stringify(profile?.example_posts || [])}
+
 [주의사항]
 1. 확정된 상품 정보에 "미확인"으로 적힌 항목은 지어내지 말고 생략하거나 확인 불가로 자연스럽게 처리하세요.
 2. full_post_text에는 상점의 고정 배송 안내, 구매 방법, 필수 안내 문구를 빠짐없이 포함하세요.`;
 
+    const photos = (Array.isArray(product.images) ? product.images : [])
+      .map((img: {url: string; type: string}, image_index: number) => ({ ...img, image_index }))
+      .filter((img: {type: string}) => img.type === 'full' || img.type === 'detail');
+    const imageParts = await Promise.all(photos.map(async (img: {url: string; image_index: number; type: string}) => {
+      const storageOrigin = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).origin;
+      const url = new URL(img.url);
+      if (url.origin !== storageOrigin || !url.pathname.startsWith('/storage/v1/object/')) throw new Error('허용되지 않은 사진 주소입니다.');
+      const res = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15000) });
+      if (!res.ok) throw new Error('사진을 불러올 수 없습니다.');
+      const mimeType = res.headers.get('content-type')?.split(';')[0] || '';
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(mimeType)) throw new Error('지원하지 않는 사진 형식입니다.');
+      const bytes = await res.arrayBuffer();
+      if (bytes.byteLength > 10 * 1024 * 1024) throw new Error('사진 용량이 너무 큽니다.');
+      return [{ text: '사진 번호: ' + img.image_index + ', 용도: ' + img.type }, { inlineData: { mimeType, data: Buffer.from(bytes).toString('base64') } }];
+    }));
     const candidateModels = ['gemini-3.5-flash-lite', 'gemini-3.8-flash'];
     let response = null;
     let lastError: any = null;
@@ -115,7 +150,7 @@ export async function POST(req: NextRequest) {
       try {
         response = await ai.models.generateContent({
           model: modelName,
-          contents: prompt,
+          contents: [prompt, ...imageParts.flat()],
           config: {
             responseMimeType: 'application/json',
             responseSchema: copySchema,
@@ -134,6 +169,11 @@ export async function POST(req: NextRequest) {
     }
 
     const generated: GeneratedCopy = JSON.parse(response.text);
+
+    const captions = generated.photo_captions;
+    if (!Array.isArray(captions) || captions.length !== photos.length || photos.some((img: {image_index: number}) => captions.filter(c => c.image_index === img.image_index && typeof c.headline === 'string' && c.headline.trim() && typeof c.detail === 'string' && c.detail.trim()).length !== 1)) {
+      throw new Error('사진별 문구가 누락되었습니다. 다시 생성해 주세요.');
+    }
 
     const updatedMetrics = {
       ...(product.metrics || {}),
