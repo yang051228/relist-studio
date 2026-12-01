@@ -30,6 +30,7 @@ export interface AIAnalysisResult {
 }
 
 export interface GeneratedCopy {
+  photo_captions?: { image_index: number; headline: string; detail: string }[];
   title_candidates: string[];
   intro_description: string;
   spec_summary: string;
