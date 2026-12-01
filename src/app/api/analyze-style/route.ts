@@ -36,7 +36,7 @@ export async function POST(req: NextRequest) {
     if (!user) return NextResponse.json({ error: '인증이 필요합니다.' }, { status: 401 });
 
     const { samplePosts } = await req.json() as { samplePosts: string[] };
-    const validPosts = samplePosts.filter((p) => p.trim().length > 10);
+    const validPosts = Array.isArray(samplePosts) ? samplePosts.filter((p) => typeof p === 'string' && p.trim().length > 10) : [];
 
     if (validPosts.length === 0) {
       return NextResponse.json({ error: '분석할 판매 게시글 예시를 1개 이상 입력해 주세요.' }, { status: 400 });
@@ -54,19 +54,43 @@ export async function POST(req: NextRequest) {
 [기존 게시글 예시]
 ${validPosts.map((post, idx) => `--- 예시 ${idx + 1} ---\n${post}`).join('\n\n')}`;
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-3.8-flash',
-      contents: prompt,
-      config: {
-        responseMimeType: 'application/json',
-        responseSchema: styleRuleSchema,
-        temperature: 0.2,
-      },
-    });
-
-    const rules = JSON.parse(response.text!);
+    const models = ['gemini-3.8-flash', 'gemini-3.5-flash-lite'];
+    let rules;
+    for (const model of models) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const response = await ai.models.generateContent({
+            model,
+            contents: prompt,
+            config: {
+              responseMimeType: 'application/json',
+              responseSchema: styleRuleSchema,
+              temperature: 0.2,
+              abortSignal: AbortSignal.timeout(12000),
+            },
+          });
+          if (!response.text) throw new Error('AI 응답이 비어 있습니다.');
+          rules = JSON.parse(response.text);
+          break;
+        } catch (err: unknown) {
+          const message = err instanceof Error ? err.message : String(err);
+          const status = (err as { status?: number } | null)?.status;
+          const transient = status === 503 || status === 429 || /503|429|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|timeout|abort/i.test(message);
+          if (!transient) {
+            if (status === 404 || /404|NOT_FOUND/i.test(message)) break;
+            throw err;
+          }
+          if (attempt === 0) await new Promise(resolve => setTimeout(resolve, 1000));
+        }
+      }
+      if (rules) break;
+    }
+    if (!rules) {
+      return NextResponse.json({ error: '현재 AI 요청이 몰려 작성 규칙을 추출하지 못했어요. 입력한 예시를 유지한 채 잠시 후 다시 시도해 주세요.' }, { status: 503 });
+    }
     return NextResponse.json({ success: true, rules });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message || '스타일 분석 실패' }, { status: 500 });
+    console.error('Style analysis failed:', err);
+    return NextResponse.json({ error: '작성 규칙 추출 중 오류가 발생했어요. 잠시 후 다시 시도해 주세요.' }, { status: 500 });
   }
 }
