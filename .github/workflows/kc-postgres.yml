@@ -2,7 +2,7 @@ name: Kidscloset isolated PostgreSQL tests
 on:
   push:
     branches: [feat/kidscloset-safe-onboarding]
-    paths: ['tests/sql/**', '.github/workflows/kc-postgres.yml']
+    paths: ['tests/sql/**', 'docs/kc-onboarding-reservation.sql', '.github/workflows/kc-postgres.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -70,3 +70,29 @@ jobs:
           for pid in "${pids[@]}"; do wait "$pid"; done
           test "$(cat /tmp/quota-{1..30} | grep -c '^t$')" -eq 20
           test "$(cat /tmp/quota-{1..30} | grep -c '^f$')" -eq 10
+
+      - run: psql -v ON_ERROR_STOP=1 -f tests/sql/kc-onboarding-reservation-test.sql
+      - name: Concurrent durable onboarding reservations
+        shell: bash
+        run: |
+          set -euo pipefail
+          pids=()
+          for n in $(seq 1 20); do
+            printf -v suffix '%012d' "$n"
+            psql -v ON_ERROR_STOP=1 -Atc "set role service_role; select public.kc_reserve_onboarding('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8001-$suffix',9,'C999',20,repeat('a',64))" > "/tmp/onboard-$n" &
+            pids+=("$!")
+          done
+          for pid in "${pids[@]}"; do wait "$pid"; done
+          test "$(cat /tmp/onboard-{1..20} | grep -E '^9-C999-[0-9]{3}$' | sort -u | wc -l)" -eq 20
+          for n in $(seq 21 40); do
+            printf -v serial '%03d' "$n"
+            grep -qx "9-C999-$serial" /tmp/onboard-{1..20}
+          done
+          pids=()
+          for n in $(seq 1 20); do
+            psql -v ON_ERROR_STOP=1 -Atc "set role service_role; select public.kc_reserve_onboarding('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8002-000000000001',9,'C999',20,repeat('a',64))" > "/tmp/onboard-retry-$n" &
+            pids+=("$!")
+          done
+          for pid in "${pids[@]}"; do wait "$pid"; done
+          test "$(cat /tmp/onboard-retry-{1..20} | grep -cx '9-C999-041')" -eq 20
+          test "$(psql -Atc "select count(*) from kc_onboarding.reservations where box=9 and customer='C999'")" -eq 23
