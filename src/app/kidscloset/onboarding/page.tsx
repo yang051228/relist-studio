@@ -13,6 +13,14 @@ export default function Onboarding(){
  const [measurements,setMeasurements]=useState<Record<string,string>>({}),[size,setSize]=useState(''),[photo,setPhoto]=useState<File|null>(null),[photoUrl,setPhotoUrl]=useState(''),[photoKey,setPhotoKey]=useState(0);
  const [busy,setBusy]=useState(false),[plan,setPlan]=useState<Plan|null>(null),[error,setError]=useState('');
  const lock=useRef(false);
+ const [pairs,setPairs]=useState<{box:string;customer:string}[]>([]),[loadingPairs,setLoadingPairs]=useState(false);
+ async function loadPairs(){
+  if(lock.current)return;
+  lock.current=true;setLoadingPairs(true);setError('');setPairs([]);setBox('');setCustomer('');
+  try{const res=await fetch('/api/kidscloset/collections',{cache:'no-store',credentials:'same-origin'});const data=await res.json();if(!res.ok||!Array.isArray(data.pairs))throw Error(data.error||'수거 정보 조회 실패');setPairs(data.pairs);}
+  catch(e){setError(e instanceof Error?e.message:'수거 정보 조회 실패');}
+  finally{lock.current=false;setLoadingPairs(false);}
+ }
  const keys=measurementKeys[category as keyof typeof measurementKeys] as string[];
  const recommended=keys.every(k=>Number(measurements[k])>0)?recommendSize(category,measurements):null;
  useEffect(()=>{if(!photo){setPhotoUrl('');return;}const url=URL.createObjectURL(photo);setPhotoUrl(url);return()=>URL.revokeObjectURL(url);},[photo]);
@@ -36,9 +44,10 @@ export default function Onboarding(){
  return <section className="max-w-2xl mx-auto p-5 space-y-5">
  <header className="space-y-2"><p className="text-xs font-semibold text-emerald-800">KIDS CLOSET · 읽기 전용 Preview</p><h1 className="text-2xl font-bold">신규 상품 온보딩</h1><p className="text-sm text-slate-600">기존 재고와 사진 파일을 확인해 등록 후보를 생성합니다. 아직 실제 등록 또는 번호 예약은 하지 않습니다.</p><Link href="/kidscloset/inventory" className="text-sm underline">재고 관리로 돌아가기</Link></header>
  {!started?<form className="space-y-3 border rounded-xl bg-white p-4" onSubmit={e=>{e.preventDefault();if(!/^(0|[1-9]\d{0,5})$/.test(box)||!/^C\d{3}$/.test(customer)){setError('박스번호와 고객번호(C000 형식)를 확인하세요.');return;}setStarted(true);invalidate();}}>
- <label className="block">수거 박스번호<input className={field} value={box} inputMode="numeric" onChange={e=>setBox(e.target.value.trim())} required maxLength={6}/></label>
- <label className="block">고객번호<input className={field} value={customer} onChange={e=>setCustomer(e.target.value.trim().toUpperCase())} required maxLength={4} placeholder="C000"/></label>
- <p className="text-xs text-slate-500">운영 시트에서 확인한 번호를 입력하세요. 박스와 고객의 대응 관계는 아직 자동 검증하지 않습니다.</p><button className="bg-emerald-800 text-white rounded-lg p-3 w-full">온보딩 시작</button></form>:<>
+ <button type="button" disabled={loadingPairs} onClick={()=>void loadPairs()} className="border rounded-lg p-2 w-full">{loadingPairs?'조회 중…':'실제 수거 목록 불러오기'}</button>
+ <label className="block">수거 박스번호<select className={field} required value={box} disabled={loadingPairs||!pairs.length} onChange={e=>{const match=pairs.find(p=>p.box===e.target.value);setBox(match?.box??'');setCustomer(match?.customer??'');invalidate();}}><option value="">수거 번호 선택</option>{pairs.map(p=><option key={p.box} value={p.box}>{p.box} · {p.customer}</option>)}</select></label>
+ <label className="block">고객번호<input className={field} value={customer} readOnly placeholder="수거 번호 선택 시 자동 입력"/></label>
+ <p className="text-xs text-slate-500">실제 수거 시트 기준으로 자동 매칭하며 등록 사전 검증 때 다시 확인합니다.</p><button disabled={loadingPairs||!box||!customer} className="bg-emerald-800 text-white rounded-lg p-3 w-full disabled:opacity-40">온보딩 시작</button></form>:<>
  <div className="border rounded-xl bg-white p-4"><p className="font-semibold">박스 {box} · {customer}</p><p className="text-xs text-slate-600">상품번호는 마지막 사전 검증 시 실제 재고와 대조해 산정합니다.</p><button disabled={busy} type="button" className="underline text-sm mt-2" onClick={()=>{if(window.confirm('현재 입력을 초기화하고 박스를 변경할까요?')){clear();setStarted(false);}}}>박스 변경</button></div>
  <form className="border bg-white rounded-xl p-4 space-y-4" onSubmit={e=>{e.preventDefault();void prepare();}}>
  <fieldset disabled={busy} className="space-y-4 disabled:opacity-70">
