@@ -3,7 +3,7 @@ export function inventoryView(rows,photos) {
  const codes=rows.map(r=>String(r[0]??'').trim());
  const canonical=codes.map(c=>normalizeProductCode(c));
  const matches=matchInventory(canonical.map((c,i)=>c??'INVALID-'+i),photos);
- const items=rows.map((r,i)=>({key:i,code:codes[i],category:String(r[4]??''),brand:String(r[5]??''),grade:String(r[6]??''),size:String(r[16]??''),measurements:r.slice(7,15),status:canonical[i]?matches[i].status:'invalid'}));
+ const items=rows.map((r,i)=>({key:i,code:codes[i],category:String(r[4]??''),brand:String(r[5]??''),grade:String(r[6]??''),size:String(r[16]??''),measurements:r.slice(7,15),saleStatus:String(r[24]??''),status:canonical[i]?matches[i].status:'invalid'}));
  const known=new Set(canonical.filter(Boolean));
  const unmatched=photos.filter(p=>!known.has(normalizeProductCode(p.name))).map(p=>({name:p.name}));
  return {items,unmatched};
