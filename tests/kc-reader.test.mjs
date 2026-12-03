@@ -73,3 +73,18 @@ test('credential cipher denies altered ciphertext, wrong keys and malformed enve
  for(const patch of [{body:b.toString('base64url')},{tag:'bad'},{version:2},{keyId:'other'}])assert.throws(()=>c.open({...a,...patch},'mock-owner','oauth-verifier'));
  assert.throws(()=>createCredentialCipher({key:Buffer.alloc(16),keyId:'test'}));
 });
+
+import {createEncryptedMockConsent} from '../src/lib/integration/encrypted-consent.mjs';
+test('encrypted consent stores only hashed state and encrypted verifier, consumes once',async()=>{
+ const records=new Map(),cipher=createCredentialCipher({key:Buffer.alloc(32,7),keyId:'test'});
+ const store={insert:async r=>{records.set(r.stateHash,r);return true;},consume:async({stateHash,ownerId,now})=>{const r=records.get(stateHash);if(!r||r.ownerId!==ownerId||r.expires<=now)return null;records.delete(stateHash);return r;},saveCredential:async()=>true};
+ const flow=createEncryptedMockConsent({cipher,store,now:()=>100});const {url}=await flow.begin('mock-owner');const state=new URL(url).searchParams.get('state');const stored=JSON.stringify([...records.values()]);assert.ok(!stored.includes(state));
+ const results=await Promise.allSettled([flow.consume({ownerId:'mock-owner',state}),flow.consume({ownerId:'mock-owner',state})]);assert.equal(results.filter(x=>x.status==='fulfilled').length,1);assert.ok(!stored.includes(results.find(x=>x.status==='fulfilled').value.verifier));
+});
+test('credential storage rejects broader scopes and plaintext token exposure',async()=>{
+ const saved=[],cipher=createCredentialCipher({key:Buffer.alloc(32,7),keyId:'test'});
+ const flow=createEncryptedMockConsent({cipher,store:{insert:async()=>true,consume:async()=>null,saveCredential:async r=>{saved.push(r);return true;}}});
+ const req={ownerId:'mock-owner',refreshToken:'fixture-secret',grantedScopes:SCOPES.join(' ')};
+ await assert.rejects(flow.saveSyntheticCredential({...req,grantedScopes:SCOPES[0]}));await assert.rejects(flow.saveSyntheticCredential({...req,ownerId:'other'}));assert.equal(saved.length,0);
+ assert.deepEqual(await flow.saveSyntheticCredential(req),{saved:true});assert.ok(!JSON.stringify(saved).includes(req.refreshToken));assert.equal(cipher.open(saved[0].envelope,'mock-owner','refresh-token'),req.refreshToken);
+});
