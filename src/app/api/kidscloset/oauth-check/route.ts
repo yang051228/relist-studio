@@ -21,5 +21,16 @@ export async function GET(req:NextRequest){
   const f=folder.ok?await folder.json():null;
   const ready=sheet.ok&&f?.mimeType==='application/vnd.google-apps.folder'&&f?.capabilities?.canAddChildren===true;
   return out(ready?200:409,{identityVerified:true,sheetReadable:sheet.ok,folderReadable:folder.ok,folderCanAddChildren:f?.capabilities?.canAddChildren===true,ready,googleWrites:0});
- }catch{return out(503,{error:'Google 인증 또는 접근 검증 실패',googleWrites:0});}
+  }catch(e){
+  const reason=e instanceof Error?e.message:'';
+  const known:Record<string,string>={
+   'Google OAuth writer disabled':'PREVIEW_GATE',
+   'Google OAuth credentials not configured':'CREDENTIAL_FORMAT',
+   'Google authorization unavailable':'TOKEN_REJECTED',
+   'Google OAuth scope or token mismatch':'TOKEN_SCOPE_OR_FORMAT',
+   'Google identity verification failed':'USERINFO_REJECTED',
+   'Google account mismatch':'ACCOUNT_MISMATCH'
+  };
+  return out(503,{error:'Google 인증 또는 접근 검증 실패',diagnostic:known[reason]??'NETWORK_OR_UNEXPECTED',googleWrites:0});
+ }
 }
