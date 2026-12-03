@@ -22,3 +22,26 @@ export function verifyGrantedScopes(granted){
  if(set.size!==SCOPES.length||SCOPES.some(s=>!set.has(s)))throw Error('Unexpected granted scopes');
  return true;
 }
+
+ // In-memory synthetic state store. Production requires durable atomic consumption.
+export function createMockConsentStore({now=Date.now}={}){
+ const pending=new Map();
+ return Object.freeze({
+  begin(ownerId){
+   if(ownerId!=='mock-owner')throw Error('Synthetic owner required');
+   const t=now();
+   for(const [key,value] of pending)if(value.expires<=t)pending.delete(key);
+   if(pending.size>=10)throw Error('Too many pending requests');
+   const result=prepareMockConsent({clientId:'synthetic-client',redirectUri:'https://example.invalid/oauth/callback',ownerId,now:t});
+   pending.set(result.pending.state,result.pending);
+   return {url:result.url};
+  },
+  consume({state,ownerId}){
+   if(typeof state!=='string'||state.length!==43)throw Error('Invalid OAuth state');
+   const record=pending.get(state);
+   validateMockCallback({pending:record,state,ownerId,now:now()});
+   pending.delete(state);
+   return {verifier:record.verifier};
+  }
+ });
+}
