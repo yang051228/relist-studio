@@ -62,9 +62,9 @@ export default function DashboardPage() {
   let avgSecondsPerItem = 0;
   if (completedProducts.length > 0) {
     const totalSec = completedProducts.reduce((acc, p) => {
-      const start = new Date(p.metrics.started_at!).getTime();
-      const end = new Date(p.metrics.copy_generated_at || p.metrics.reviewed_at!).getTime();
-      return acc + Math.max(0, (end - start) / 1000);
+      const start = Date.parse(p.metrics?.started_at || '');
+      const end = Date.parse(p.metrics?.copy_generated_at || p.metrics?.reviewed_at || '');
+      return acc + (Number.isFinite(start) && Number.isFinite(end) ? Math.max(0, (end - start) / 1000) : 0);
     }, 0);
     avgSecondsPerItem = Math.round(totalSec / completedProducts.length);
   }
