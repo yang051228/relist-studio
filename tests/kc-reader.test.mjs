@@ -34,3 +34,8 @@ test('shared reservation validates response and rejects nonfixture boxes',async(
  assert.equal(await r.reserve({box:99,customer:'C999',requestId}),'99-C999-003');
  await assert.rejects(r.reserve({box:1,customer:'C999',requestId}),/Invalid/);
 });
+
+import {SCOPES,prepareMockConsent,validateMockCallback,verifyGrantedScopes} from '../src/lib/integration/oauth-preparation.mjs';
+test('OAuth preparation uses read-only scopes and PKCE without exposing verifier',()=>{const x=prepareMockConsent({clientId:'synthetic-client',redirectUri:'https://example.invalid/oauth/callback',ownerId:'mock-owner',now:0});const u=new URL(x.url);assert.equal(u.searchParams.get('scope'),SCOPES.join(' '));assert.equal(u.searchParams.get('code_challenge_method'),'S256');assert.ok(!x.url.includes(x.pending.verifier));});
+test('OAuth callback rejects wrong owner, state and expired attempt',()=>{const x=prepareMockConsent({clientId:'synthetic-client',redirectUri:'https://example.invalid/oauth/callback',ownerId:'mock-owner',now:0});const args={pending:x.pending,state:x.pending.state,ownerId:'mock-owner',now:1};assert.equal(validateMockCallback(args),true);for(const bad of [{ownerId:'other'},{state:'bad'},{now:600000}])assert.throws(()=>validateMockCallback({...args,...bad}));});
+test('OAuth rejects broad or missing scopes and live credentials',()=>{assert.equal(verifyGrantedScopes(SCOPES.join(' ')),true);assert.throws(()=>verifyGrantedScopes(SCOPES[0]));assert.throws(()=>verifyGrantedScopes(SCOPES.join(' ')+' https://www.googleapis.com/auth/drive'));assert.throws(()=>prepareMockConsent({clientId:'real',redirectUri:'https://example.invalid/oauth/callback',ownerId:'mock-owner'}));});
