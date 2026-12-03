@@ -14,4 +14,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --test tests/kc-reader.test.mjs tests/kc-inventory.test.mjs tests/kc-onboarding.test.mjs
+      - run: node --test tests/kc-reader.test.mjs tests/kc-inventory.test.mjs tests/kc-onboarding.test.mjs tests/kc-recovery.test.mjs
