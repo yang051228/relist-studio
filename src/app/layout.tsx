@@ -9,15 +9,15 @@ import { Sparkles, LogOut } from 'lucide-react';
 
 function HeaderNav() {
   const pathname = usePathname();
-  const router = useRouter();
-  const supabase = createClient();
+  if (pathname === '/login' || pathname === '/inventory-demo' || pathname === '/onboarding-demo') return null;
+  return <OperationalNav pathname={pathname} />;
+}
 
-  if (pathname === '/login') {
-    return null;
-  }
+function OperationalNav({ pathname }: { pathname: string }) {
+  const router = useRouter();
 
   const handleLogout = async () => {
-    await supabase.auth.signOut();
+    await createClient().auth.signOut();
     router.push('/login');
     router.refresh();
   };
