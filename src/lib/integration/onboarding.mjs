@@ -9,9 +9,9 @@ export function nextCode(box,customer,existing){
  return prefix+String(max+1).padStart(3,'0');
 }
 export function validateDraft(d){
- const keys=measurementKeys[d.category];
+ const keys=d&&typeof d.category==='string'&&Object.hasOwn(measurementKeys,d.category)?measurementKeys[d.category]:null;
  if(!keys||!['S등급','우수','일반'].includes(d.grade)||!['필요','불필요'].includes(d.care)||d.tag!==true||d.photo!==true)throw Error('사진, 등급, 케어, 태그를 확인하세요.');
- if(!keys.every(k=>String(d.measurements?.[k]??'').trim()!==''&&Number.isFinite(Number(d.measurements[k]))&&Number(d.measurements[k])>0&&Number(d.measurements[k])<=200))throw Error('실측값을 확인하세요.');
+ if(!keys.every(k=>(['number','string'].includes(typeof d.measurements?.[k]))&&String(d.measurements[k]).trim()!==''&&Number.isFinite(Number(d.measurements[k]))&&Number(d.measurements[k])>0&&Number(d.measurements[k])<=200))throw Error('실측값을 확인하세요.');
  return Object.fromEntries(keys.map(k=>[k,Number(d.measurements[k])]));
 }
 export function saveMockItem(session, draft, existing=[]){
