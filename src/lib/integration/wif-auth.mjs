@@ -26,7 +26,7 @@ export function createWifTokenProvider({env=process.env,getOidcToken,request,now
    const oidc=await getOidcToken();assertPreviewIdentity(oidc,now());
    const sts=await request('https://sts.googleapis.com/v1/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({audience:KC_WIF.audience,grant_type:'urn:ietf:params:oauth:grant-type:token-exchange',requested_token_type:tokenType,subject_token_type:'urn:ietf:params:oauth:token-type:jwt',subject_token:oidc,scope:cloudScope})});
    if(typeof sts?.access_token!=='string'||!sts.access_token||sts.token_type?.toLowerCase()!=='bearer')throw Error('Invalid STS response');
-   const result=await request('https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/'+KC_WIF.serviceAccount+':generateAccessToken',{method:'POST',headers:{Authorization:'Bearer '+sts.access_token,'Content-Type':'application/json'},body:JSON.stringify({scope:SCOPES,lifetime:'600s'})});
+   const result=await request('https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/'+KC_WIF.serviceAccount+':generateAccessToken',{method:'POST',headers:{Authorization:'Bearer '+sts.access_token,'Content-Type':'application/json'},body:JSON.stringify({scope:env.KC_DRIVE_IMAGE_READ_APPROVED==='true'?[SCOPES[0],'https://www.googleapis.com/auth/drive.readonly']:SCOPES,lifetime:'600s'})});
    const exp=Date.parse(result?.expireTime);
    if(typeof result?.accessToken!=='string'||!result.accessToken||!Number.isFinite(exp)||exp<=now()+60000||exp>now()+660000)throw Error('Invalid service account response');
    cached=result.accessToken;expires=exp-60000;return cached;
