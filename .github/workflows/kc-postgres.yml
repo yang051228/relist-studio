@@ -47,50 +47,8 @@ jobs:
             pids+=("$!")
           done
           for pid in "${pids[@]}"; do wait "$pid"; done
-          test "$(cat /tmp/claim-{1..20} | grep -c '^t and quota check
-        shell: bash
-        run: |
-          set -euo pipefail
-          pids=()
-          for n in $(seq 10 29); do
-            printf -v suffix '%012d' "$n"
-            psql -v ON_ERROR_STOP=1 -Atc "select kc_test.reserve(99,'C999','00000000-0000-0000-0000-$suffix')" > "/tmp/kc-$n" &
-            pids+=("$!")
-          done
-          for pid in "${pids[@]}"; do wait "$pid"; done
-          test "$(cat /tmp/kc-{10..29} | sort -u | wc -l)" -eq 20
-          psql -v ON_ERROR_STOP=1 -c "truncate kc_test.quota_events"
-          pids=()
-          for n in $(seq 1 30); do
-            psql -v ON_ERROR_STOP=1 -Atc "select kc_test.acquire_quota()" > "/tmp/quota-$n" &
-            pids+=("$!")
-          done
-          for pid in "${pids[@]}"; do wait "$pid"; done
-          test "$(cat /tmp/quota-{1..30} | grep -c '^t$')" -eq 20
-          test "$(cat /tmp/quota-{1..30} | grep -c '^f$')" -eq 10
-)" -eq 1
-          test "$(cat /tmp/claim-{1..20} | grep -c '^f and quota check
-        shell: bash
-        run: |
-          set -euo pipefail
-          pids=()
-          for n in $(seq 10 29); do
-            printf -v suffix '%012d' "$n"
-            psql -v ON_ERROR_STOP=1 -Atc "select kc_test.reserve(99,'C999','00000000-0000-0000-0000-$suffix')" > "/tmp/kc-$n" &
-            pids+=("$!")
-          done
-          for pid in "${pids[@]}"; do wait "$pid"; done
-          test "$(cat /tmp/kc-{10..29} | sort -u | wc -l)" -eq 20
-          psql -v ON_ERROR_STOP=1 -c "truncate kc_test.quota_events"
-          pids=()
-          for n in $(seq 1 30); do
-            psql -v ON_ERROR_STOP=1 -Atc "select kc_test.acquire_quota()" > "/tmp/quota-$n" &
-            pids+=("$!")
-          done
-          for pid in "${pids[@]}"; do wait "$pid"; done
-          test "$(cat /tmp/quota-{1..30} | grep -c '^t$')" -eq 20
-          test "$(cat /tmp/quota-{1..30} | grep -c '^f$')" -eq 10
-)" -eq 19
+          test "$(cat /tmp/claim-{1..20} | grep -cx t)" -eq 1
+          test "$(cat /tmp/claim-{1..20} | grep -cx f)" -eq 19
       - name: Concurrent reservation and quota check
         shell: bash
         run: |
