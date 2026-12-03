@@ -12,3 +12,25 @@ test('sheet and drive restricted GET, token reused, private customer removed',as
 test('schema drift rejected',async()=>{const r=createGoogleReader({env,budget:()=>{},transport:async u=>json(u.includes('oauth2')?{access_token:'fake',expires_in:3600}:{values:[['wrong']]})});await assert.rejects(r.readSheet(),/schema/);});
 test('pagination and foreign folder denied',async()=>{let count=0;const r=createGoogleReader({env,budget:()=>{},transport:async u=>u.includes('oauth2')?json({access_token:'fake',expires_in:3600}):++count===1?json({files:[],nextPageToken:'next'}):json({files:[{id:'mock_file_123',name:'x',mimeType:'image/jpeg',parents:['wrong']}]})});await assert.rejects(r.listPhotos(),/Unexpected/);assert.equal(count,2);});
 test('429 no retry',async()=>{let count=0;const r=createGoogleReader({env,budget:()=>{},transport:async()=>{count++;return new Response('rate limited',{status:429});}});await assert.rejects(r.readSheet(),/429/);assert.equal(count,1);});
+
+import {createSafeMockReader} from '../src/lib/integration/safe-reader.mjs';
+test('shared quota denial prevents any upstream transport',async()=>{
+ let calls=0;const r=createSafeMockReader({env,transport:async()=>{calls++;return json({});},execute:async()=>false});
+ await assert.rejects(r.readSnapshot(),/budget/);assert.equal(calls,0);
+});
+test('shared quota outage also prevents upstream transport',async()=>{
+ let calls=0;const r=createSafeMockReader({env,transport:async()=>{calls++;return json({});},execute:async()=>{throw Error('DB offline');}});
+ await assert.rejects(r.readSnapshot(),/DB offline/);assert.equal(calls,0);
+});
+test('each upstream call consumes shared quota and concurrent snapshots coalesce',async()=>{
+ let calls=0,takes=0;
+ const r=createSafeMockReader({env,execute:async op=>{assert.equal(op,'acquire_quota');takes++;return true;},transport:async u=>{calls++;return json(u.includes('oauth2')?{access_token:'fake',expires_in:3600}:u.includes('sheets')?{values:[HEADERS,['99-C999-001','private']]}:{files:[]});}});
+ const [a,b]=await Promise.all([r.readSnapshot(),r.readSnapshot()]);assert.deepEqual(a,b);assert.equal(takes,3);assert.equal(calls,3);assert.equal(a.rows[0][1],'');await r.readSnapshot();assert.equal(calls,3);
+});
+test('live transport rejected even if approval flag set',()=>assert.throws(()=>createSafeMockReader({env,transport:globalThis.fetch,execute:async()=>true}),/Synthetic/));
+test('shared reservation validates response and rejects nonfixture boxes',async()=>{
+ const r=createSafeMockReader({env,transport:async()=>json({}),execute:async()=> '99-C999-003'});
+ const requestId='00000000-0000-0000-0000-000000000001';
+ assert.equal(await r.reserve({box:99,customer:'C999',requestId}),'99-C999-003');
+ await assert.rejects(r.reserve({box:1,customer:'C999',requestId}),/Invalid/);
+});
