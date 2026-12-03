@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createMockReservationStore} from '../src/lib/integration/reservation.mjs';
+import {mockBasicAnalysis,validateBasicAnalysis} from '../src/lib/integration/analysis-preview.mjs';
+const draft={category:'상의',grade:'우수',care:'불필요',tag:true,photo:true,measurements:{length:41,shoulder:29,chest:36,sleeve:35}};
+const args={box:'99',customer:'C999',requestId:'request_001'};
+test('concurrent callers reserve distinct codes, same key returns same code',async()=>{const s=createMockReservationStore(['99-C999-002']);const [a,b,c]=await Promise.all([args,{...args,requestId:'request_002'},args].map(async x=>s.reserve(x)));assert.equal(a.code,'99-C999-003');assert.equal(b.code,'99-C999-004');assert.deepEqual(a,c);});
+test('commit idempotent, changed payload rejected',()=>{const s=createMockReservationStore();s.reserve(args);const a=s.commit({...args,draft});assert.deepEqual(s.commit({...args,draft}),a);assert.throws(()=>s.commit({...args,draft:{...draft,grade:'일반'}}),/conflict/);});
+test('no production box and invalid draft rejected',()=>{const s=createMockReservationStore();assert.throws(()=>s.reserve({...args,box:'23'}));s.reserve(args);assert.throws(()=>s.commit({...args,draft:{...draft,photo:false}}));});
+test('mock analysis never invents label or final verdict',()=>{const a=mockBasicAnalysis('top');assert.equal(a.brand,'미확인');assert.equal(a.source,'mock');assert.equal(validateBasicAnalysis({...a,price:1000}).price,undefined);assert.throws(()=>mockBasicAnalysis('real-photo'));});
