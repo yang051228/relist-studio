@@ -88,3 +88,59 @@ test('coordinator blocks mismatched image before any external write',async()=>{
  const f=writeFixture();await assert.rejects(executeOnboardingWrite({...f,photoBytes:Buffer.from('wrong')}),/Photo hash mismatch/);
  assert.equal(f.stats().photoCalls,0);
 });
+
+import {createGoogleOnboardingWriter} from '../src/lib/integration/onboarding-google-writer.mjs';
+import {createGoogleUserTokenProvider} from '../src/lib/integration/onboarding-google-oauth.mjs';
+const googleWriteEnv={VERCEL_ENV:'preview',VERCEL_GIT_COMMIT_REF:'feat/kidscloset-safe-onboarding',KC_GOOGLE_WRITE_APPROVED:'true',KC_GOOGLE_WRITER_MODE:'USER_OAUTH'};
+const oauthEnv={...googleWriteEnv,KC_GOOGLE_OAUTH_CLIENT_ID:'fixture.apps.googleusercontent.com',KC_GOOGLE_OAUTH_CLIENT_SECRET:'fixture',KC_GOOGLE_OAUTH_REFRESH_TOKEN:'fixture',KC_GOOGLE_OAUTH_EXPECTED_SUB:'123456789012345678901'};
+test('Google OAuth writer verifies scope, account and caches successful refresh',async()=>{
+ let calls=0;
+ const getToken=createGoogleUserTokenProvider({env:oauthEnv,fetcher:async(url,opts)=>{
+  calls++;
+  if(url==='https://oauth2.googleapis.com/token'){assert.equal(opts.method,'POST');return Response.json({access_token:'fixture-token',token_type:'Bearer',expires_in:3600,scope:'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive openid'});}
+  assert.equal(url,'https://openidconnect.googleapis.com/v1/userinfo');assert.equal(opts.headers.Authorization,'Bearer fixture-token');return Response.json({sub:oauthEnv.KC_GOOGLE_OAUTH_EXPECTED_SUB});
+ }});
+ assert.deepEqual(await Promise.all([getToken(),getToken()]),['fixture-token','fixture-token']);assert.equal(await getToken(),'fixture-token');assert.equal(calls,2);
+});
+test('OAuth denies missing scope and wrong account; no requests if disabled',async()=>{
+ assert.throws(()=>createGoogleUserTokenProvider({env:{...oauthEnv,KC_GOOGLE_WRITE_APPROVED:'false'},fetcher:()=>assert.fail('Unexpected request')}),/disabled/);
+ const token={access_token:'fixture',token_type:'Bearer',expires_in:3600};
+ await assert.rejects(createGoogleUserTokenProvider({env:oauthEnv,fetcher:async()=>Response.json({...token,scope:'openid'})})(),/scope/);
+ await assert.rejects(createGoogleUserTokenProvider({env:oauthEnv,fetcher:async url=>Response.json(url.includes('/token')?{...token,scope:'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive'}:{sub:'wrong'})})(),/account mismatch/);
+});
+function googleWriterFixture(){
+ const f=writeFixture(),calls=[];
+ const header=Array(26).fill('');header[0]='상품번호';header[4]='카테고리';header[20]='태그부착여부';
+ let leases=0,budget=0;
+ const options={env:googleWriteEnv,getUserAccessToken:async()=>'fixture-token',consumeBudget:async()=>{budget++;},assertLease:async()=>{leases++;},fetcher:async(url,opts)=>{
+  calls.push({url,opts});
+  assert.equal(opts.headers.Authorization,'Bearer fixture-token');assert.equal(opts.redirect,'error');
+  if(url.includes('/values/'))return Response.json({values:[header,...f.rows]});
+  if(url.includes('/values:batchUpdate'))return Response.json({totalUpdatedCells:JSON.parse(opts.body).data.length});
+  if(url.includes('/upload/drive/'))return Response.json({id:'fixture-photo',name:f.reservation.photoFilename,parents:['10IGPJ6RZBshbPWuKY8bJbUCO9UJzKDca'],appProperties:{kcRequestId:f.reservation.requestId},sha256Checksum:f.reservation.photoSha256});
+  if(url.includes('/drive/v3/files?'))return Response.json({files:[]});
+  assert.fail('Unexpected endpoint');
+ }};
+ return {...f,options,calls,counts:()=>({leases,budget})};
+}
+test('writer restricts endpoints, checks lease and quota, and sends RAW allowed cells only',async()=>{
+ const f=googleWriterFixture(),writer=createGoogleOnboardingWriter(f.options);
+ const snapshot=await writer.readSnapshot();assert.equal(snapshot.rows.length,1012);
+ const p=buildWritePlan({...f,...snapshot});
+ await writer.createPhotoOnce(f);
+ await writer.writeVerifiedBlankRow({...p,state:'sheet_pending'});
+ const writes=f.calls.filter(x=>x.opts.method==='POST');
+ assert.equal(writes.length,2);
+ assert.ok(writes[0].url.startsWith('https://www.googleapis.com/upload/drive/v3/files?'));
+ assert.ok(writes[0].opts.body.includes(Buffer.from(f.reservation.photoBytes??f.photoBytes)));
+ const data=JSON.parse(writes[1].opts.body);assert.equal(data.valueInputOption,'RAW');assert.deepEqual(data.data,p.updates);
+ assert.deepEqual(f.counts(),{leases:f.calls.length,budget:f.calls.length});
+});
+test('writer refuses unauthorized mode, protected columns and occupied row before mutation',async()=>{
+ const f=googleWriterFixture();assert.throws(()=>createGoogleOnboardingWriter({...f.options,env:{...googleWriteEnv,KC_GOOGLE_WRITE_APPROVED:'false'}}),/disabled/);
+ const w=createGoogleOnboardingWriter(f.options),p={...buildWritePlan(f),state:'sheet_pending'};
+ await assert.rejects(w.writeVerifiedBlankRow({...p,updates:[...p.updates,{range:"'2. 온보딩'!X7",values:[[999]]}]}),/Unsafe/);
+ f.rows[1][2]='occupied';
+ await assert.rejects(w.writeVerifiedBlankRow(p),/no longer empty/);
+ assert.equal(f.calls.filter(x=>x.opts.method==='POST').length,0);
+});
