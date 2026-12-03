@@ -1,3 +1,4 @@
+import {createWifTokenProvider} from './wif-auth.mjs';
 import { assertMockWrite, matchInventory } from './safety.mjs';
 import { createSnapshotCache } from './recovery.mjs';
 
@@ -42,18 +43,20 @@ async function boundedJson(response) {
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
   } finally { await reader.cancel().catch(()=>{}); }
 }
-export function createGoogleReader({env = process.env, transport = fetch, budget = sharedBudget} = {}) {
+export function createGoogleReader({env = process.env, transport = fetch, budget = sharedBudget, getOidcToken} = {}) {
   if (typeof window !== 'undefined') throw new Error('Server only');
   if (transport === fetch) throw new Error('Live transport disabled pending shared quota and OAuth review');
   if (env.KC_INTEGRATION_MODE !== 'READ_ONLY' || env.KC_GOOGLE_READ_APPROVED !== 'true') throw new Error('Live reads disabled');
   const {KC_GOOGLE_CLIENT_ID:clientId, KC_GOOGLE_CLIENT_SECRET:secret, KC_GOOGLE_REFRESH_TOKEN:refresh, KC_SHEET_ID:sheet, KC_FOLDER_ID:folder} = env;
-  if (!clientId || !secret || !refresh || !idPattern.test(sheet || '') || !idPattern.test(folder || '')) throw new Error('Missing integration configuration');
+  if ((!getOidcToken && (!clientId || !secret || !refresh)) || !idPattern.test(sheet || '') || !idPattern.test(folder || '')) throw new Error('Missing integration configuration');
   let token, expiry=0, pending;
   async function request(url, options) {
     await budget();
     return boundedJson(await transport(url,{...options,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000)}));
   }
+  const wif = getOidcToken ? createWifTokenProvider({env,getOidcToken,request}) : null;
   async function accessToken() {
+    if(wif) return wif();
     if (token && Date.now() < expiry) return token;
     if (!pending) pending = (async()=>{
       const data = await request('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:clientId,client_secret:secret,refresh_token:refresh,grant_type:'refresh_token'})});
