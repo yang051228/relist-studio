@@ -91,5 +91,5 @@ export function createGoogleReader({env = process.env, transport = fetch, budget
     }
     throw new Error('Drive page limit reached');
   }
-  return Object.freeze({readSheet,listPhotos,readSnapshot:createSnapshotCache(async()=>{const rows=await readSheet();const photos=await listPhotos();return {rows,photos,matches:matchInventory(rows.map(r=>r[0]),photos)};})});
+  return Object.freeze({readSheet,listPhotos,imageAccessToken:async()=>{if(!wif||env.KC_DRIVE_IMAGE_READ_APPROVED!=='true')throw Error('Image access disabled');return accessToken();},readSnapshot:createSnapshotCache(async()=>{const rows=await readSheet();const photos=await listPhotos();return {rows,photos,matches:matchInventory(rows.map(r=>r[0]),photos)};})});
 }
