@@ -109,11 +109,12 @@ export async function POST(req: NextRequest) {
 [판매자 상점 작성 규칙]
 - 상점명: ${profile?.shop_name || '키즈클로젯'}
 - 상품명 스타일: ${profile?.title_style || '색감이나 디자인을 살린 귀여운 한국어 별칭 + 품목명'}
-- 소개글 문체: ${profile?.tone_style || '가볍고 다정한 인스타그램 문체, 해요체, 과하지 않은 이모지'}
+- 소개글 문체: ${profile?.tone_of_voice || profile?.tone_style || '가볍고 다정한 인스타그램 문체, 해요체, 과하지 않은 이모지'}
+- 이모지 사용: ${profile?.use_emoji === false ? '사용하지 않음 (이모지 관련 지시보다 우선)' : '필요한 곳에만 사용'}
 - 실측 표기 방식: ${profile?.measurement_format || '단면 cm 기준 표기'}
 - 상태/하자 안내 방식: ${profile?.condition_format || '등급과 실물 상태 솔직 안내'}
 - 해시태그 규칙: ${profile?.hashtag_rule || '브랜드, 품목, 스타일 중심 5~8개'}
-- 고정 배송 안내: ${profile?.shipping_policy || ''}
+- 고정 배송 안내: ${profile?.shipping_info || profile?.shipping_policy || ''}
 - 고정 구매 방법: ${profile?.purchase_method || ''}
 - 필수 안내 문구: ${profile?.required_notice || ''}
 
@@ -125,7 +126,7 @@ export async function POST(req: NextRequest) {
 
 [게시글 구성]
 상품명과 어울리는 이모지, 2~3문장의 가벼운 소개, 🔍 상품 정보, 상품명 |, 브랜드 |, 사이즈 |, 실측 |, 상태 |, 가격 | 순으로 확인된 정보만 작성합니다. 실측의 단위는 숫자마다 반복하지 마세요. 가격은 입력값만 사용하고 미정이면 가격 미정으로 표시하세요. 배송비나 구매 조건은 설정값 외에는 추정하지 마세요.
-기존 게시글 예시(문체만 참고, 상품 사실이나 가격을 복사하지 않음): ${JSON.stringify(profile?.example_posts || [])}
+기존 게시글 예시(문체만 참고, 상품 사실이나 가격을 복사하지 않음): ${JSON.stringify(profile?.sample_posts?.length ? profile.sample_posts : profile?.example_posts || [])}
 
 [주의사항]
 1. 확정된 상품 정보에 "미확인"으로 적힌 항목은 지어내지 말고 생략하거나 확인 불가로 자연스럽게 처리하세요.
