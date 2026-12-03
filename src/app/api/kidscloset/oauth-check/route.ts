@@ -1,0 +1,25 @@
+import {NextRequest,NextResponse} from 'next/server';
+import {createServerSupabase} from '@/lib/supabase/server';
+import {isInventoryUserAllowed} from '@/lib/integration/inventory-endpoint.mjs';
+import {createGoogleUserTokenProvider} from '@/lib/integration/onboarding-google-oauth.mjs';
+export const runtime='nodejs';
+export const dynamic='force-dynamic';
+const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'};
+export async function GET(req:NextRequest){
+ const out=(status:number,body:object)=>NextResponse.json(body,{status,headers});
+ if(process.env.VERCEL_ENV!=='preview'||process.env.VERCEL_GIT_COMMIT_REF!=='feat/kidscloset-safe-onboarding'||process.env.KC_GOOGLE_READ_APPROVED!=='true'||process.env.KC_OAUTH_PREFLIGHT_APPROVED!=='true')return out(404,{error:'인증 검증 비활성화'});
+ try{
+  const supabase=await createServerSupabase();
+  const {data,error}=await supabase.auth.getUser();
+  if(error||!data.user)return out(401,{error:'로그인 필요'});
+  if(!isInventoryUserAllowed(data.user))return out(403,{error:'접근 제한'});
+  const provider=createGoogleUserTokenProvider({env:{...process.env,KC_GOOGLE_WRITE_APPROVED:'true',KC_GOOGLE_WRITER_MODE:'USER_OAUTH'}});
+  const token=await provider();
+  const opts={headers:{Authorization:'Bearer '+token},cache:'no-store' as const,redirect:'error' as const,signal:AbortSignal.timeout(10000)};
+  const sheet=await fetch('https://sheets.googleapis.com/v4/spreadsheets/1GQV-EspFlLENfb2kQ2PlTukmztWhcq8-xK17PJQPEOE?fields=spreadsheetId',opts);
+  const folder=await fetch('https://www.googleapis.com/drive/v3/files/10IGPJ6RZBshbPWuKY8bJbUCO9UJzKDca?fields=id,mimeType,capabilities(canAddChildren)&supportsAllDrives=true',opts);
+  const f=folder.ok?await folder.json():null;
+  const ready=sheet.ok&&f?.mimeType==='application/vnd.google-apps.folder'&&f?.capabilities?.canAddChildren===true;
+  return out(ready?200:409,{identityVerified:true,sheetReadable:sheet.ok,folderReadable:folder.ok,folderCanAddChildren:f?.capabilities?.canAddChildren===true,ready,googleWrites:0});
+ }catch{return out(503,{error:'Google 인증 또는 접근 검증 실패',googleWrites:0});}
+}
