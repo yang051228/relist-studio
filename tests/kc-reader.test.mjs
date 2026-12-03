@@ -56,3 +56,20 @@ test('OAuth pending cap and expiry cleanup',()=>{
  time=600000;assert.throws(()=>store.consume({state,ownerId:'mock-owner'}));
  assert.ok(store.begin('mock-owner').url);
 });
+
+import {createCredentialCipher} from '../src/lib/integration/credential-cipher.mjs';
+test('credential encryption uses fresh nonce and binds owner and purpose',()=>{
+ const c=createCredentialCipher({key:Buffer.alloc(32,7),keyId:'test'});
+ const a=c.seal('synthetic-secret','mock-owner','refresh-token'),b=c.seal('synthetic-secret','mock-owner','refresh-token');
+ assert.notEqual(a.iv,b.iv);assert.equal(c.open(a,'mock-owner','refresh-token'),'synthetic-secret');
+ assert.ok(!JSON.stringify(a).includes('synthetic-secret'));
+ assert.throws(()=>c.open(a,'other','refresh-token'));assert.throws(()=>c.open(a,'mock-owner','oauth-verifier'));
+});
+test('credential cipher denies altered ciphertext, wrong keys and malformed envelopes',()=>{
+ const c=createCredentialCipher({key:Buffer.alloc(32,7),keyId:'test'}),a=c.seal('fixture','mock-owner','oauth-verifier');
+ const wrong=createCredentialCipher({key:Buffer.alloc(32,8),keyId:'test'});
+ assert.throws(()=>wrong.open(a,'mock-owner','oauth-verifier'));
+ const b=Buffer.from(a.body,'base64url');b[0]^=1;
+ for(const patch of [{body:b.toString('base64url')},{tag:'bad'},{version:2},{keyId:'other'}])assert.throws(()=>c.open({...a,...patch},'mock-owner','oauth-verifier'));
+ assert.throws(()=>createCredentialCipher({key:Buffer.alloc(16),keyId:'test'}));
+});
