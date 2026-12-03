@@ -85,3 +85,31 @@ end $$;
 set role service_role;
 select public.kc_sales_queue('00000000-0000-4000-8000-000000000001','list');
 reset role;
+
+\ir ../../docs/kc-sales-copy.sql
+do $$
+declare o uuid:='00000000-0000-4000-8000-000000000001'; o2 uuid:='00000000-0000-4000-8000-000000000002'; c text:='9-C999-002'; d jsonb:='{"title_candidates":["첫번째","두번째","세번째"],"photo_captions":[{"image_index":0,"headline":"포근한 니트","detail":"귀여운 디테일"}],"full_post_text":"판매 게시글"}'::jsonb; result jsonb; rejected boolean;
+begin
+ if has_function_privilege('anon','public.kc_sales_copy(uuid,text,text,integer,jsonb)','EXECUTE') or has_function_privilege('authenticated','public.kc_sales_copy(uuid,text,text,integer,jsonb)','EXECUTE') or not has_function_privilege('service_role','public.kc_sales_copy(uuid,text,text,integer,jsonb)','EXECUTE') then raise exception 'Copy grants invalid'; end if;
+ if public.kc_sales_copy(o,'read',c)->>'revision'<>'0' then raise exception 'New draft must start at zero'; end if;
+ result:=public.kc_sales_copy(o,'save',c,0,d);
+ if result->>'revision'<>'1' or result->'content'<>d then raise exception 'First save failed'; end if;
+ if public.kc_sales_copy(o2,'read',c)<>result then raise exception 'Shared read mismatch'; end if;
+ rejected:=false;
+ begin perform public.kc_sales_copy(o2,'save',c,0,d); exception when raise_exception then rejected:=true; end;
+ if not rejected then raise exception 'Stale revision accepted'; end if;
+ rejected:=false;
+ begin perform public.kc_sales_copy(o,'save',c,1,jsonb_set(d,'{photo_captions,0,detail}','"포근한 니트"')); exception when raise_exception then rejected:=true; end;
+ if not rejected then raise exception 'Duplicate photo caption accepted'; end if;
+ result:=public.kc_sales_copy(o2,'save',c,1,jsonb_set(d,'{full_post_text}','"수정된 게시글"'));
+ if result->>'revision'<>'2' then raise exception 'Second save failed'; end if;
+ perform public.kc_sales_queue(o,'remove',c);
+ rejected:=false;
+ begin perform public.kc_sales_copy(o,'read',c); exception when raise_exception then rejected:=true; end;
+ if not rejected then raise exception 'Deselected draft accessible'; end if;
+ perform public.kc_sales_queue(o,'select',c);
+ if public.kc_sales_copy(o,'read',c)<>result then raise exception 'Draft lost after reselection'; end if;
+end $$;
+set role service_role;
+select public.kc_sales_copy('00000000-0000-4000-8000-000000000001','read','9-C999-002');
+reset role;
