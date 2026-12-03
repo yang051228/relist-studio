@@ -39,3 +39,20 @@ import {SCOPES,prepareMockConsent,validateMockCallback,verifyGrantedScopes} from
 test('OAuth preparation uses read-only scopes and PKCE without exposing verifier',()=>{const x=prepareMockConsent({clientId:'synthetic-client',redirectUri:'https://example.invalid/oauth/callback',ownerId:'mock-owner',now:0});const u=new URL(x.url);assert.equal(u.searchParams.get('scope'),SCOPES.join(' '));assert.equal(u.searchParams.get('code_challenge_method'),'S256');assert.ok(!x.url.includes(x.pending.verifier));});
 test('OAuth callback rejects wrong owner, state and expired attempt',()=>{const x=prepareMockConsent({clientId:'synthetic-client',redirectUri:'https://example.invalid/oauth/callback',ownerId:'mock-owner',now:0});const args={pending:x.pending,state:x.pending.state,ownerId:'mock-owner',now:1};assert.equal(validateMockCallback(args),true);for(const bad of [{ownerId:'other'},{state:'bad'},{now:600000}])assert.throws(()=>validateMockCallback({...args,...bad}));});
 test('OAuth rejects broad or missing scopes and live credentials',()=>{assert.equal(verifyGrantedScopes(SCOPES.join(' ')),true);assert.throws(()=>verifyGrantedScopes(SCOPES[0]));assert.throws(()=>verifyGrantedScopes(SCOPES.join(' ')+' https://www.googleapis.com/auth/drive'));assert.throws(()=>prepareMockConsent({clientId:'real',redirectUri:'https://example.invalid/oauth/callback',ownerId:'mock-owner'}));});
+
+import {createMockConsentStore} from '../src/lib/integration/oauth-preparation.mjs';
+test('OAuth state can be consumed only once and wrong owner does not consume it',()=>{
+ const store=createMockConsentStore({now:()=>100});
+ const {url}=store.begin('mock-owner');const state=new URL(url).searchParams.get('state');
+ assert.throws(()=>store.consume({state,ownerId:'wrong'}));
+ assert.match(store.consume({state,ownerId:'mock-owner'}).verifier,/^[A-Za-z0-9_-]{43}$/);
+ assert.throws(()=>store.consume({state,ownerId:'mock-owner'}));
+});
+test('OAuth pending cap and expiry cleanup',()=>{
+ let time=0;const store=createMockConsentStore({now:()=>time});
+ const state=new URL(store.begin('mock-owner').url).searchParams.get('state');
+ for(let i=1;i<10;i++)store.begin('mock-owner');
+ assert.throws(()=>store.begin('mock-owner'),/Too many/);
+ time=600000;assert.throws(()=>store.consume({state,ownerId:'mock-owner'}));
+ assert.ok(store.begin('mock-owner').url);
+});
