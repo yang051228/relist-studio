@@ -1,0 +1,17 @@
+name: Kidscloset offline tests
+on:
+  push:
+    branches: [feat/kidscloset-safe-onboarding]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/kc-reader.test.mjs tests/kc-inventory.test.mjs
