@@ -92,6 +92,7 @@ export default function Inventory(){
  useEffect(()=>{const timer=setInterval(()=>setCooldown(Math.max(0,Math.ceil((last.current+60000-Date.now())/1000))),1000);return()=>clearInterval(timer);},[]);
  return <section className="max-w-6xl mx-auto px-4 py-8 space-y-6">
  <header className="flex flex-wrap items-end justify-between gap-4"><div><p className="text-xs font-semibold text-emerald-700">KIDS CLOSET · 읽기 전용 Preview</p><h1 className="text-3xl font-bold mt-2">재고 관리</h1><p className="text-sm text-slate-600 mt-2">운영 시트와 식별 사진 파일의 연결 현황을 확인하세요.</p></div><button type="button" disabled={busy||photoBusy||copyBusy||cooldown>0} onClick={()=>{setCooldown(60);void load()}} className="rounded-lg bg-emerald-800 text-white px-5 py-3 font-semibold disabled:opacity-50">{busy?'재고 조회 중…':cooldown>0?'다시 조회 '+cooldown+'초':data?'재고 새로고침':'실제 재고 불러오기'}</button></header>
+ <Link href="/kidscloset/onboarding" className="inline-block rounded-lg border border-emerald-800 text-emerald-800 px-4 py-2 font-semibold">신규 상품 온보딩</Link>
  <p className="text-xs text-slate-500">수동 조회 · 원본 시트 변경 없음 · AI는 명시적 1회 테스트만 · 사진 파일명 기준 매칭</p>
  {error&&<div role="alert" className="p-4 border border-red-200 rounded-xl text-red-800 bg-red-50">{error} <Link href="/login" className="underline">로그인</Link>{data&&<p>이전에 조회한 결과가 표시됩니다.</p>}</div>}
  {!data&&<div className="rounded-xl border bg-white p-12 text-center text-slate-600">{busy?'실제 재고와 사진 목록을 확인하고 있습니다.':'위 버튼을 눌러 실제 재고를 불러오세요.'}</div>}
