@@ -34,3 +34,18 @@ test('unselected item and claim outage never invoke generator',async()=>{const f
 test('selection cancellation before generation prevents invocation',async()=>{const f=executorFixture();const run=createMockSalesExecutor({...f.deps,claim:async()=>{f.snapshot.selection.active=false;return true;}});assert.equal((await run(f.request)).status,'uncertain');assert.equal(f.calls(),0);assert.equal(f.finished[0].status,'uncertain');});
 test('revision change during generation prevents result publication',async()=>{const f=executorFixture();const run=createMockSalesExecutor({...f.deps,generate:async()=>{f.snapshot.item.revision++;return {full_post_text:'stale'};}});assert.equal((await run(f.request)).status,'uncertain');assert.equal(f.finished.some(x=>x.status==='complete'),false);});
 test('ambiguous generator failure is not automatically retried',async()=>{const f=executorFixture();let attempts=0;const run=createMockSalesExecutor({...f.deps,generate:async()=>{attempts++;throw Error('timeout');}});assert.equal((await run(f.request)).status,'uncertain');assert.equal((await run(f.request)).status,'duplicate');assert.equal(attempts,1);});
+
+import {buildKidsclosetCopyPrompt} from '../src/lib/integration/copy-prompt.mjs';
+import {createMockCopyFlow} from '../src/lib/integration/mock-copy-flow.mjs';
+test('shared copy prompt retains confirmed price and seller preferences',()=>{
+ const p=buildKidsclosetCopyPrompt({category:'상의',brand:'테스트',price:20000,measurements:{length:41}},{tone_of_voice:'다정한 문체',shipping_info:'테스트 배송',sample_posts:['문체 예시'],use_emoji:false});
+ for(const s of ['20,000원','다정한 문체','테스트 배송','문체 예시','사용하지 않음','최대 24자','가격은 입력값만 사용'])assert.ok(p.includes(s));
+ assert.ok(buildKidsclosetCopyPrompt({category:'상의'},null).includes('가격 미정'));
+});
+test('guarded copy flow sends only selected sales photo metadata and rejects invalid PR',async()=>{
+ const f=executorFixture();f.snapshot.product={ownerId:'mock-owner',code:f.request.code,category:'상의'};let calls=0;
+ const run=createMockCopyFlow({...f.deps,model:async({prompt,photos})=>{calls++;assert.ok(prompt.includes('키즈클로젯'));assert.equal(photos.length,1);assert.equal(photos[0].role,'full');return {title_candidates:['가','나','다'],photo_captions:[{image_index:0,headline:'귀여운 단추',detail:'은은한 색감'}],full_post_text:'가상 판매글'};}});
+ assert.equal((await run(f.request)).status,'complete');assert.equal((await run(f.request)).status,'duplicate');assert.equal(calls,1);
+ const g=executorFixture();g.snapshot.product=f.snapshot.product;const bad=createMockCopyFlow({...g.deps,model:async()=>({title_candidates:['가','나','다'],photo_captions:[{image_index:0,headline:'동일',detail:'동일'}],full_post_text:'가상'})});
+ assert.equal((await bad(g.request)).status,'uncertain');assert.equal(g.finished.some(x=>x.status==='complete'),false);
+});
