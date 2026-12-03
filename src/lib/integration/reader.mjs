@@ -1,3 +1,4 @@
+import {parseCollectionPairs} from './collection.mjs';
 import {createWifTokenProvider} from './wif-auth.mjs';
 import { assertMockWrite, matchInventory } from './safety.mjs';
 import { createSnapshotCache } from './recovery.mjs';
@@ -74,6 +75,11 @@ export function createGoogleReader({env = process.env, transport = fetch, budget
     if (!Array.isArray(values) || !Array.isArray(values[0]) || HEADERS.some((h,i)=>String(values[0][i]??'').replace(/\s/g,'')!==h.replace(/\s/g,''))) throw new Error('Sheet schema changed');
     return values.slice(1).filter(r=>Array.isArray(r)&&typeof r[0]==='string'&&r[0].trim()).map(r=>{const copy=r.slice(0,26);copy[1]='';return copy;});
   }
+  async function readCollectionPairs() {
+    const range=encodeURIComponent("'1. 수거'!A4:B1017");
+    const data=await get('https://sheets.googleapis.com/v4/spreadsheets/'+sheet+'/values/'+range+'?valueRenderOption=UNFORMATTED_VALUE');
+    return parseCollectionPairs(data.values);
+  }
   async function listPhotos() {
     const files=[]; let pageToken; const seen=new Set();
     for(let i=0;i<LIMITS.maxPages;i++){
@@ -91,5 +97,5 @@ export function createGoogleReader({env = process.env, transport = fetch, budget
     }
     throw new Error('Drive page limit reached');
   }
-  return Object.freeze({readSheet,listPhotos,imageAccessToken:async()=>{if(!wif||env.KC_DRIVE_IMAGE_READ_APPROVED!=='true')throw Error('Image access disabled');return accessToken();},readSnapshot:createSnapshotCache(async()=>{const rows=await readSheet();const photos=await listPhotos();return {rows,photos,matches:matchInventory(rows.map(r=>r[0]),photos)};})});
+  return Object.freeze({readSheet,readCollectionPairs,listPhotos,imageAccessToken:async()=>{if(!wif||env.KC_DRIVE_IMAGE_READ_APPROVED!=='true')throw Error('Image access disabled');return accessToken();},readSnapshot:createSnapshotCache(async()=>{const rows=await readSheet();const photos=await listPhotos();return {rows,photos,matches:matchInventory(rows.map(r=>r[0]),photos)};})});
 }
