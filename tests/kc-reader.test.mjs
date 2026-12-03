@@ -88,3 +88,41 @@ test('credential storage rejects broader scopes and plaintext token exposure',as
  await assert.rejects(flow.saveSyntheticCredential({...req,grantedScopes:SCOPES[0]}));await assert.rejects(flow.saveSyntheticCredential({...req,ownerId:'other'}));assert.equal(saved.length,0);
  assert.deepEqual(await flow.saveSyntheticCredential(req),{saved:true});assert.ok(!JSON.stringify(saved).includes(req.refreshToken));assert.equal(cipher.open(saved[0].envelope,'mock-owner','refresh-token'),req.refreshToken);
 });
+
+import {KC_WIF,createWifTokenProvider} from '../src/lib/integration/wif-auth.mjs';
+const wifEnv={VERCEL_ENV:'preview',KC_GOOGLE_READ_APPROVED:'true',KC_INTEGRATION_MODE:'READ_ONLY',KC_SHEET_ID:'mock_sheet_123',KC_FOLDER_ID:'mock_folder_123'};
+function fixtureOidc(patch={}){
+ const payload={iss:KC_WIF.issuer,aud:KC_WIF.oidcAudience,sub:KC_WIF.subject,exp:Math.floor(Date.now()/1000)+600,...patch};
+ return ['eyJhbGciOiJSUzI1NiJ9',Buffer.from(JSON.stringify(payload)).toString('base64url'),'fixture'].join('.');
+}
+test('WIF token exchange and bounded inventory reads use one shared budget',async()=>{
+ const calls=[];let budget=0;
+ const transport=async(url,opt)=>{
+  calls.push({url,opt});
+  if(url.includes('sts.googleapis.com')){assert.equal(opt.body.get('audience'),KC_WIF.audience);return json({access_token:'fixture-sts',token_type:'Bearer'});}
+  if(url.includes('iamcredentials.googleapis.com')){assert.equal(opt.headers.Authorization,'Bearer fixture-sts');assert.deepEqual(JSON.parse(opt.body).scope,SCOPES);return json({accessToken:'fixture-read',expireTime:new Date(Date.now()+600000).toISOString()});}
+  assert.equal(opt.method,'GET');assert.equal(opt.headers.Authorization,'Bearer fixture-read');
+  return json(url.includes('sheets.googleapis.com')?{values:[HEADERS,['99-C999-001','private']]}:{files:[]});
+ };
+ const reader=createGoogleReader({env:wifEnv,transport,getOidcToken:async()=>fixtureOidc(),budget:async()=>{budget++;}});
+ const [a,b]=await Promise.all([reader.readSnapshot(),reader.readSnapshot()]);
+ assert.deepEqual(a,b);assert.equal(a.rows[0][1],'');assert.equal(calls.length,4);assert.equal(budget,4);
+ assert.ok(calls.every(c=>c.opt.redirect==='error'));
+});
+test('WIF rejects production, foreign subject, wrong audience and expired tokens before transport',async()=>{
+ let calls=0;const request=async()=>{calls++;throw Error('unexpected');};
+ assert.throws(()=>createWifTokenProvider({env:{...wifEnv,VERCEL_ENV:'production'},getOidcToken:async()=>fixtureOidc(),request}));
+ for(const patch of [{sub:KC_WIF.subject.replace('preview','production')},{aud:'foreign'},{iss:'https://example.invalid'},{exp:1}]){
+  const token=createWifTokenProvider({env:wifEnv,getOidcToken:async()=>fixtureOidc(patch),request});await assert.rejects(token(),/identity/);
+ }
+ assert.equal(calls,0);
+});
+test('WIF quota denial stops all external traffic and live transport stays blocked',async()=>{
+ let calls=0;const reader=createGoogleReader({env:wifEnv,getOidcToken:async()=>fixtureOidc(),transport:async()=>{calls++;return json({});},budget:async()=>{throw Error('quota denied');}});
+ await assert.rejects(reader.readSnapshot(),/quota denied/);assert.equal(calls,0);
+ assert.throws(()=>createGoogleReader({env:wifEnv,getOidcToken:async()=>fixtureOidc()}),/Live transport disabled/);
+});
+test('WIF failed STS exchange cannot proceed to service account token',async()=>{
+ let calls=0;const provider=createWifTokenProvider({env:wifEnv,getOidcToken:async()=>fixtureOidc(),request:async()=>{calls++;return {error:'invalid_grant'};}});
+ await assert.rejects(provider(),/Invalid STS/);assert.equal(calls,1);
+});
