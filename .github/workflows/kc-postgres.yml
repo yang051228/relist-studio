@@ -34,6 +34,63 @@ jobs:
       - uses: actions/checkout@v4
       - run: psql -v ON_ERROR_STOP=1 -f tests/sql/kc-safety.sql
       - run: psql -v ON_ERROR_STOP=1 -f tests/sql/kc-safety-test.sql
+      - run: psql -v ON_ERROR_STOP=1 -f tests/sql/kc-workflow.sql
+      - run: psql -v ON_ERROR_STOP=1 -f tests/sql/kc-workflow-test.sql
+      - name: Concurrent sales claim check
+        shell: bash
+        run: |
+          set -euo pipefail
+          pids=()
+          for n in $(seq 1 20); do
+            printf -v suffix '%012d' "$n"
+            psql -v ON_ERROR_STOP=1 -Atc "select kc_workflow.claim('00000000-0000-0000-0000-000000000001','99-C999-001','00000000-0000-0000-0001-$suffix','concurrent-v1')" > "/tmp/claim-$n" &
+            pids+=("$!")
+          done
+          for pid in "${pids[@]}"; do wait "$pid"; done
+          test "$(cat /tmp/claim-{1..20} | grep -c '^t and quota check
+        shell: bash
+        run: |
+          set -euo pipefail
+          pids=()
+          for n in $(seq 10 29); do
+            printf -v suffix '%012d' "$n"
+            psql -v ON_ERROR_STOP=1 -Atc "select kc_test.reserve(99,'C999','00000000-0000-0000-0000-$suffix')" > "/tmp/kc-$n" &
+            pids+=("$!")
+          done
+          for pid in "${pids[@]}"; do wait "$pid"; done
+          test "$(cat /tmp/kc-{10..29} | sort -u | wc -l)" -eq 20
+          psql -v ON_ERROR_STOP=1 -c "truncate kc_test.quota_events"
+          pids=()
+          for n in $(seq 1 30); do
+            psql -v ON_ERROR_STOP=1 -Atc "select kc_test.acquire_quota()" > "/tmp/quota-$n" &
+            pids+=("$!")
+          done
+          for pid in "${pids[@]}"; do wait "$pid"; done
+          test "$(cat /tmp/quota-{1..30} | grep -c '^t$')" -eq 20
+          test "$(cat /tmp/quota-{1..30} | grep -c '^f$')" -eq 10
+)" -eq 1
+          test "$(cat /tmp/claim-{1..20} | grep -c '^f and quota check
+        shell: bash
+        run: |
+          set -euo pipefail
+          pids=()
+          for n in $(seq 10 29); do
+            printf -v suffix '%012d' "$n"
+            psql -v ON_ERROR_STOP=1 -Atc "select kc_test.reserve(99,'C999','00000000-0000-0000-0000-$suffix')" > "/tmp/kc-$n" &
+            pids+=("$!")
+          done
+          for pid in "${pids[@]}"; do wait "$pid"; done
+          test "$(cat /tmp/kc-{10..29} | sort -u | wc -l)" -eq 20
+          psql -v ON_ERROR_STOP=1 -c "truncate kc_test.quota_events"
+          pids=()
+          for n in $(seq 1 30); do
+            psql -v ON_ERROR_STOP=1 -Atc "select kc_test.acquire_quota()" > "/tmp/quota-$n" &
+            pids+=("$!")
+          done
+          for pid in "${pids[@]}"; do wait "$pid"; done
+          test "$(cat /tmp/quota-{1..30} | grep -c '^t$')" -eq 20
+          test "$(cat /tmp/quota-{1..30} | grep -c '^f$')" -eq 10
+)" -eq 19
       - name: Concurrent reservation and quota check
         shell: bash
         run: |
