@@ -1,4 +1,5 @@
 import { assertMockWrite, matchInventory } from './safety.mjs';
+import { createSnapshotCache } from './recovery.mjs';
 
 export const HEADERS = Object.freeze(['상품번호','고객 이름','드라이브','상품명','카테고리','브랜드','등급\n(브랜드·디자인·상태)','총장','어깨','가슴','팔길이','총장','허리','밑위','허벅지','실측여부','사이즈','설명','케어여부','촬영여부','태그부착여부','온보딩상태','업로드 여부','가격','판매상태','비고']);
 export const LIMITS = Object.freeze({ requests: 20, windowMs: 60000, maxBytes: 1048576, maxPhotos: 2, maxPages: 10, maxResponseBytes: 2097152 });
@@ -87,5 +88,5 @@ export function createGoogleReader({env = process.env, transport = fetch, budget
     }
     throw new Error('Drive page limit reached');
   }
-  return Object.freeze({readSheet,listPhotos});
+  return Object.freeze({readSheet,listPhotos,readSnapshot:createSnapshotCache(async()=>{const rows=await readSheet();const photos=await listPhotos();return {rows,photos,matches:matchInventory(rows.map(r=>r[0]),photos)};})});
 }
