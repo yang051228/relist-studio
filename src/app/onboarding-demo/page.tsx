@@ -1,0 +1,27 @@
+'use client';
+import {useState} from 'react';
+import {nextCode,saveMockItem,measurementKeys} from '@/lib/integration/onboarding.mjs';
+import {recommendSize} from '@/lib/kidscloset-size';
+import {optimizePhoto} from '@/lib/optimize-photo';
+type Session={box:string;customer:string;items:{code:string}[]};
+const names:Record<string,string>={length:'총장',shoulder:'어깨',chest:'가슴',sleeve:'팔길이',waist:'허리',rise:'밑위',thigh:'허벅지'};
+export default function OnboardingDemo(){
+ const [box,setBox]=useState('99'),[customer,setCustomer]=useState('C999'),[session,setSession]=useState<Session|null>(null);
+ const [category,setCategory]=useState('상의'),[grade,setGrade]=useState(''),[care,setCare]=useState(''),[tag,setTag]=useState(false),[photo,setPhoto]=useState<File|null>(null),[measurements,setMeasurements]=useState<Record<string,string>>({}),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+ const keys=measurementKeys[category as keyof typeof measurementKeys] as string[];
+ const size=recommendSize(category,measurements);
+ const existing=['99-C999-001','99-C999-002'];
+ const code=session?nextCode(session.box,session.customer,[...existing,...session.items.map(x=>x.code)]):'';
+ return <section className="max-w-xl mx-auto p-5 space-y-4"><header><p className="text-amber-700 font-bold text-sm">가상 환경 · 새로고침하면 초기화 · 실제 저장 없음</p><h1 className="text-2xl font-bold">박스 단위 연속 온보딩</h1></header>
+ {!session?<form className="space-y-3" onSubmit={e=>{e.preventDefault();try{nextCode(box,customer,existing);setSession({box,customer,items:[]});setError('')}catch(e){setError((e as Error).message)}}}><label className="block">박스번호<input className="block border p-2 rounded w-full" value={box} onChange={e=>setBox(e.target.value)}/></label><label className="block">고객번호 (가상)<input className="block border p-2 rounded w-full" value={customer} onChange={e=>setCustomer(e.target.value)}/></label><button className="bg-indigo-600 text-white p-3 rounded-lg">시작</button></form>:<form className="space-y-4" onSubmit={e=>{e.preventDefault();if(busy)return;try{const next=saveMockItem(session,{category,grade,care,tag,photo:!!photo,measurements},existing);setSession(next);setGrade('');setCare('');setTag(false);setPhoto(null);setMeasurements({});setCategory('상의');setError('')}catch(e){setError((e as Error).message)}}}>
+ <div className="border bg-white rounded p-3"><b>{code}</b><p>등록 완료 {session.items.length}벌</p></div>
+ <label className="block">식별 사진 (테스트 사진만)<input key={code} type="file" accept="image/*" capture="environment" disabled={busy} onChange={async e=>{const f=e.target.files?.[0];setPhoto(null);if(!f)return;setBusy(true);try{if(f.size>15*1024*1024)throw Error('원본 15MB 이하만 허용');setPhoto(await optimizePhoto(f));setError('')}catch(e){setError((e as Error).message)}finally{setBusy(false)}}}/></label><p>{busy?'압축 중':photo?Math.round(photo.size/1024)+'KB · 기기 내 처리 완료':'사진 대기'}</p>
+ <label className="block">카테고리<select className="border p-2 ml-2" value={category} onChange={e=>{setCategory(e.target.value);setMeasurements({})}}>{Object.keys(measurementKeys).map(k=><option key={k}>{k}</option>)}</select></label>
+ <label className="block">등급<select className="border p-2 ml-2" value={grade} onChange={e=>setGrade(e.target.value)}><option value="">선택</option>{['S등급','우수','일반'].map(x=><option key={x}>{x}</option>)}</select></label>
+ <label className="block">케어<select className="border p-2 ml-2" value={care} onChange={e=>setCare(e.target.value)}><option value="">선택</option><option>필요</option><option>불필요</option></select></label>
+ <div className="grid grid-cols-2 gap-2">{keys.map(k=><label key={k}>{names[k]} (cm)<input className="block border p-2 w-full rounded" type="number" min="0.1" max="200" step="0.1" value={measurements[k]??''} onChange={e=>setMeasurements(m=>({...m,[k]:e.target.value}))}/></label>)}</div>
+ <p>사이즈 후보: {keys.every(k=>Number(measurements[k])>0)&&size?.sizes.length?size.sizes.join(', '):'직접 확인 필요'}</p>
+ <label className="block"><input type="checkbox" checked={tag} onChange={e=>setTag(e.target.checked)}/> 태그 부착 확인</label>
+ <button disabled={busy} className="bg-indigo-600 text-white p-3 rounded-lg w-full">가상 등록 및 다음 상품</button>
+ </form>}{error&&<p role="alert" className="text-red-700">{error}</p>}</section>
+}
