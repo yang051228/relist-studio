@@ -23,7 +23,7 @@ try {
  await page.getByRole('button',{name:'시작',exact:true}).click();
  await page.getByText('99-C999-003',{exact:true}).waitFor();
  await page.getByRole('button',{name:'가상 등록 및 다음 상품'}).click();
- await page.getByRole('alert').waitFor();
+ await page.getByRole('alert').filter({hasText:'사이즈를 직접 확정하세요.'}).waitFor();
  const png=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=1800;c.height=1200;const x=c.getContext('2d');x.fillStyle='#e0d0b0';x.fillRect(0,0,c.width,c.height);return c.toDataURL('image/png').split(',')[1];});
  await page.locator('input[type=file]').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
  await page.getByText(/KB · 기기 내 처리 완료/).waitFor();
