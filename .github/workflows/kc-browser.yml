@@ -1,0 +1,41 @@
+name: Kidscloset browser smoke
+on:
+  push:
+    branches: [feat/kidscloset-safe-onboarding]
+    paths: ['tests/browser/**', '.github/workflows/kc-browser.yml', 'src/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://example.invalid
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: synthetic-only
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Independent TypeScript diagnostics
+        run: npx tsc --noEmit
+        continue-on-error: true
+      - run: npm run build
+      - run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - name: Isolated browser smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run start -- --hostname 127.0.0.1 --port 3100 > /tmp/kc-next.log 2>&1 &
+          trap 'cat /tmp/kc-next.log' EXIT
+          for i in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:3100/inventory-demo >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:3100/inventory-demo >/dev/null
+          node tests/browser/kc-smoke.mjs
