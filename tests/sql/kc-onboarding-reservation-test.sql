@@ -26,3 +26,37 @@ end $$;
 set role service_role;
 select public.kc_reserve_onboarding('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000005',9,'C999',12,repeat('a',64));
 reset role;
+
+-- Journal validation uses only the disposable reservations created above.
+\ir ../../docs/kc-onboarding-journal.sql
+do $$
+declare o uuid:='00000000-0000-4000-8000-000000000001'; r uuid:='00000000-0000-4000-8000-000000000002'; r2 uuid:='00000000-0000-4000-8000-000000000005'; t uuid:='00000000-0000-4000-8000-000000000011'; t2 uuid:='00000000-0000-4000-8000-000000000012'; s jsonb; rejected boolean;
+begin
+ if has_function_privilege('anon','public.kc_registration_journal(uuid,uuid,uuid,text,text,integer)','EXECUTE') or has_function_privilege('authenticated','public.kc_registration_journal(uuid,uuid,uuid,text,text,integer)','EXECUTE') or not has_function_privilege('service_role','public.kc_registration_journal(uuid,uuid,uuid,text,text,integer)','EXECUTE') then raise exception 'Journal grants invalid'; end if;
+ s:=public.kc_registration_journal(o,r,t,'acquire');
+ if s->>'state'<>'idle' or s->>'active'<>'true' then raise exception 'Acquire failed'; end if;
+ rejected:=false;
+ begin perform public.kc_registration_journal(o,r2,t2,'acquire'); exception when raise_exception or unique_violation then rejected:=true; end;
+ if not rejected then raise exception 'Concurrent registration accepted'; end if;
+ rejected:=false;
+ begin perform public.kc_registration_journal(o,r,t2,'release'); exception when raise_exception then rejected:=true; end;
+ if not rejected then raise exception 'Foreign lease released'; end if;
+ perform public.kc_registration_journal(o,r,t,'intent_photo');
+ perform public.kc_registration_journal(o,r,t,'release');
+ rejected:=false;
+ begin perform public.kc_registration_journal(o,r2,t2,'acquire'); exception when raise_exception then rejected:=true; end;
+ if not rejected then raise exception 'Unresolved intent failed to block other request'; end if;
+ s:=public.kc_registration_journal(o,r,t2,'acquire');
+ if s->>'state'<>'photo_pending' then raise exception 'Lost durable intent'; end if;
+ perform public.kc_registration_journal(o,r,t2,'resolve_photo','fixture-photo');
+ perform public.kc_registration_journal(o,r,t2,'intent_sheet',null,7);
+ s:=public.kc_registration_journal(o,r,t2,'complete','fixture-photo',7);
+ if s->>'state'<>'complete' or s->>'rowNumber'<>'7' then raise exception 'Completion failed'; end if;
+ perform public.kc_registration_journal(o,r,t2,'release');
+ perform public.kc_registration_journal(o,r2,t,'acquire');
+ perform public.kc_registration_journal(o,r2,t,'release');
+end $$;
+set role service_role;
+select public.kc_registration_journal('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000013','acquire');
+select public.kc_registration_journal('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000013','release');
+reset role;
