@@ -126,3 +126,39 @@ test('WIF failed STS exchange cannot proceed to service account token',async()=>
  let calls=0;const provider=createWifTokenProvider({env:wifEnv,getOidcToken:async()=>fixtureOidc(),request:async()=>{calls++;return {error:'invalid_grant'};}});
  await assert.rejects(provider(),/Invalid STS/);assert.equal(calls,1);
 });
+
+import {createInventoryEndpoint} from '../src/lib/integration/inventory-endpoint.mjs';
+import {createPreviewReader,KC_BRANCH,KC_SHEET,KC_FOLDER} from '../src/lib/integration/preview-reader.mjs';
+const pilotId='00000000-0000-0000-0000-000000000001';
+const previewEnv={...wifEnv,VERCEL_GIT_COMMIT_REF:KC_BRANCH,KC_INVENTORY_ALLOWED_USER_IDS:pilotId,NEXT_PUBLIC_SUPABASE_URL:'https://zylbqpnrgrfkbqpakovw.supabase.co',KC_SUPABASE_SECRET_KEY:'sb_secret_fixture'};
+test('inventory access fails closed before constructing reader',async()=>{
+ let reads=0;const createReader=()=>{reads++;throw Error('unexpected');};
+ for(const [env,user,status] of [[{...previewEnv,VERCEL_ENV:'production'},{id:pilotId},404],[{...previewEnv,VERCEL_GIT_COMMIT_REF:'main'},{id:pilotId},404],[previewEnv,null,401],[previewEnv,{id:'other'},403],[previewEnv,{id:pilotId,is_anonymous:true},403],[{...previewEnv,KC_INVENTORY_ALLOWED_USER_IDS:''},{id:pilotId},403]]){
+  const run=createInventoryEndpoint({env,authenticate:async()=>user,createReader});assert.equal((await run()).status,status);
+ }
+ assert.equal(reads,0);
+});
+test('preview reader obtains quota before each Google operation and keeps secret out of Google headers',async()=>{
+ let quota=0,google=0;
+ const reader=createPreviewReader({env:previewEnv,getOidcToken:async()=>fixtureOidc(),fetcher:async(url,opt)=>{
+  if(url.includes('/rest/v1/rpc/')){quota++;assert.equal(opt.headers.apikey,'sb_secret_fixture');return json(true);}
+  google++;assert.equal(quota,google);assert.ok(!JSON.stringify(opt.headers).includes('sb_secret_fixture'));
+  if(url.includes('sts.googleapis.com'))return json({access_token:'fixture-sts',token_type:'Bearer'});
+  if(url.includes('iamcredentials.googleapis.com'))return json({accessToken:'fixture-read',expireTime:new Date(Date.now()+600000).toISOString()});
+  assert.equal(opt.method,'GET');
+  if(url.includes('sheets.googleapis.com')){assert.ok(url.includes(KC_SHEET));return json({values:[HEADERS,['99-C999-001','private']]});}
+  assert.ok(new URL(url).searchParams.get('q').includes(KC_FOLDER));return json({files:[]});
+ }});
+ const snapshot=await reader.readSnapshot();assert.equal(snapshot.rows[0][1],'');assert.equal(google,4);
+});
+test('preview reader quota outage prevents Google requests',async()=>{
+ let calls=0;
+ const reader=createPreviewReader({env:previewEnv,getOidcToken:async()=>fixtureOidc(),fetcher:async(url)=>{calls++;assert.ok(url.includes('/rest/v1/rpc/'));return json(false);}});
+ await assert.rejects(reader.readSnapshot(),/Shared quota denied/);assert.equal(calls,1);
+});
+test('inventory endpoint returns projected data only and suppresses upstream errors',async()=>{
+ const run=createInventoryEndpoint({env:previewEnv,authenticate:async()=>({id:pilotId}),createReader:()=>({readSnapshot:async()=>({rows:[['99-C999-001','private']],photos:[]})})});
+ const r=await run();assert.equal(r.status,200);assert.equal(r.body.summary.total,1);assert.ok(!JSON.stringify(r.body).includes('private'));
+ const fail=createInventoryEndpoint({env:previewEnv,authenticate:async()=>({id:pilotId}),createReader:()=>{throw Error('secret fixture');}});
+ assert.deepEqual(await fail(),{status:503,body:{error:'Inventory unavailable'}});
+});
