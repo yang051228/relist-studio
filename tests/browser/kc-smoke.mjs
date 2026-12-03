@@ -19,6 +19,28 @@ try {
  await page.getByRole('button',{name:/99-C999-/}).first().click();
  await page.getByRole('dialog').waitFor();
  await page.getByRole('button',{name:'닫기'}).click();
+
+ await page.getByLabel('사진 상태').selectOption('all');
+ await page.getByRole('button',{name:/99-C999-001/}).click();
+ assert.equal(await page.getByRole('button',{name:'판매용 사진 준비',exact:true}).isDisabled(),true);
+ await page.getByRole('button',{name:'판매 대상으로 선별',exact:true}).click();
+ await page.getByRole('button',{name:'닫기'}).click();
+ await page.getByRole('button',{name:'판매 준비 목록 (1)',exact:true}).click();
+ await page.getByText('검색 결과 1개',{exact:true}).waitFor();
+ await page.waitForFunction(()=>sessionStorage.getItem('kc-demo-sales-v1')?.includes('99-C999-001'));
+ await page.reload();
+ await page.getByRole('button',{name:'판매 준비 목록 (1)',exact:true}).click();
+ await page.getByRole('button',{name:/99-C999-001/}).click();
+ await page.getByRole('button',{name:'판매용 사진 준비',exact:true}).click();
+ const salePng=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=1800;c.height=1200;const x=c.getContext('2d');x.fillStyle='#e0d0b0';x.fillRect(0,0,c.width,c.height);return c.toDataURL('image/png').split(',')[1];});
+ await page.getByLabel('판매용 사진 선택',{exact:true}).setInputFiles([{name:'sale.png',mimeType:'image/png',buffer:Buffer.from(salePng,'base64')}]);
+ await page.getByText('판매용 사진 1장 준비 완료 · AI 호출 0회',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'사진 준비 닫기'}).click();
+ await page.getByRole('button',{name:/99-C999-001/}).click();
+ await page.getByRole('button',{name:'판매 대상 취소',exact:true}).click();
+ assert.equal(await page.getByRole('button',{name:'판매용 사진 준비',exact:true}).isDisabled(),true);
+ await page.getByRole('button',{name:'닫기'}).click();
+ await page.getByRole('button',{name:'판매 준비 목록 (0)',exact:true}).waitFor();
  await page.goto(base+'/onboarding-demo');
  await page.getByRole('button',{name:'시작',exact:true}).click();
  await page.getByText('99-C999-003',{exact:true}).waitFor();
