@@ -15,6 +15,7 @@ export function createBudget(now = Date.now) {
     times.push(t);
   };
 }
+// Live calls remain disabled until a durable shared limiter and isolated deployment are reviewed.
 const sharedBudget = createBudget();
 const fixtureRows = [['99-C999-001','','완료','','상의','테스트 브랜드','우수',40,29,34,35],['99-C999-002','','미완료','','하의']];
 const fixturePhotos = [{id:'mock-photo-1',name:'99-C999-1(판매완료).jpg',mimeType:'image/jpeg',size:'300000'}];
@@ -42,12 +43,13 @@ async function boundedJson(response) {
 }
 export function createGoogleReader({env = process.env, transport = fetch, budget = sharedBudget} = {}) {
   if (typeof window !== 'undefined') throw new Error('Server only');
+  if (transport === fetch) throw new Error('Live transport disabled pending shared quota and OAuth review');
   if (env.KC_INTEGRATION_MODE !== 'READ_ONLY' || env.KC_GOOGLE_READ_APPROVED !== 'true') throw new Error('Live reads disabled');
   const {KC_GOOGLE_CLIENT_ID:clientId, KC_GOOGLE_CLIENT_SECRET:secret, KC_GOOGLE_REFRESH_TOKEN:refresh, KC_SHEET_ID:sheet, KC_FOLDER_ID:folder} = env;
   if (!clientId || !secret || !refresh || !idPattern.test(sheet || '') || !idPattern.test(folder || '')) throw new Error('Missing integration configuration');
   let token, expiry=0, pending;
   async function request(url, options) {
-    budget();
+    await budget();
     return boundedJson(await transport(url,{...options,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000)}));
   }
   async function accessToken() {
