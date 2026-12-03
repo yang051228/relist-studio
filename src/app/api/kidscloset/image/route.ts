@@ -1,3 +1,4 @@
+import sharp from 'sharp';
 import {NextRequest,NextResponse} from 'next/server';
 import {createServerSupabase} from '@/lib/supabase/server';
 import {isInventoryUserAllowed} from '@/lib/integration/inventory-endpoint.mjs';
@@ -20,6 +21,8 @@ export async function GET(req:NextRequest){
   if(!/^\d{1,12}-C\d{1,12}-\d{3}$/.test(code))return fail(400,'Invalid code');
   const reader=createPreviewReader({getOidcToken:async()=>{const token=req.headers.get('x-vercel-oidc-token');if(!token)throw Error('Missing identity');return token;}});
   const image=await reader.readImage(code);
-  return new NextResponse(new Uint8Array(image.bytes),{status:200,headers:{...headers,'Content-Type':image.mimeType,'Content-Disposition':'inline'}});
+  const bytes=await sharp(image.bytes,{limitInputPixels:40000000,failOn:'error'}).rotate().resize({width:960,height:960,fit:'inside',withoutEnlargement:true}).jpeg({quality:72}).toBuffer();
+  if(bytes.length>1048576) return fail(503,'Image unavailable');
+  return new NextResponse(new Uint8Array(bytes),{status:200,headers:{...headers,'Content-Type':'image/jpeg','Content-Disposition':'inline'}});
  }catch{return fail(503,'Image unavailable');}
 }
