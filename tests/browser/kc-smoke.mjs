@@ -70,6 +70,54 @@ try {
  await page.getByText('99-C999-004',{exact:true}).waitFor();
  assert.equal(await page.getByLabel('브랜드',{exact:true}).inputValue(),'복구 테스트');
  assert.equal(await page.locator('input[type=file]').evaluate(e=>e.files.length),0);
+
+ // Exercise the real inventory UI using intercepted synthetic HTTP responses only.
+ let preparations=0,executions=0;
+ const fixture={key:1,code:'99-C999-001',category:'상의',brand:'테스트 브랜드',grade:'우수',size:'110',measurements:[41,29,36,35,'','','',''],status:'matched',saleStatus:''};
+ await page.route('**/api/kidscloset/inventory',route=>route.fulfill({json:{items:[fixture],summary:{total:1,photos:1,matched:1,unmatched:0}}}));
+ await page.route('**/api/kidscloset/copy-test',async route=>{
+  const request=route.request();
+  assert.equal(request.method(),'POST');
+  const content=request.postDataBuffer().toString('latin1');
+  assert.ok(content.includes('99-C999-001'));
+  assert.ok(content.includes('selected-sales-test'));
+  assert.ok(content.includes('image/jpeg'));
+  if(content.includes('one-shot')){
+   executions++;
+   return route.fulfill({json:{success:true,code:fixture.code,aiCalls:1,generated:{title_candidates:['바닐라 니트','포근 니트','크림 니트'],photo_captions:[{image_index:0,headline:'은은한 크림빛',detail:'포근한 니트 짜임'}],full_post_text:'테스트용 게시글\n가격 미정'}}});
+  }
+  preparations++;
+  return route.fulfill({json:{prepared:true,code:fixture.code,photoCount:1,aiCalls:0}});
+ });
+ await page.goto(base+'/kidscloset/inventory');
+ await page.getByRole('button',{name:'실제 재고 불러오기',exact:true}).click();
+ await page.getByRole('button',{name:/99-C999-001/}).click();
+ await page.getByRole('button',{name:'판매 대상으로 선별',exact:true}).click();
+ await page.getByRole('button',{name:'판매용 사진 준비',exact:true}).click();
+ const generate=page.getByRole('button',{name:'AI 생성 테스트 1회 실행',exact:true});
+ assert.equal(await generate.isDisabled(),true);
+ await page.getByLabel('판매용 사진 선택',{exact:true}).setInputFiles([{name:'fixture.png',mimeType:'image/png',buffer:Buffer.from(salePng,'base64')}]);
+ await page.getByText('판매용 사진 1장 준비 완료',{exact:true}).waitFor();
+ assert.equal(await generate.isDisabled(),true);
+ await page.getByRole('button',{name:'상품 및 사진 사전 검증',exact:true}).click();
+ await page.getByText('상품과 사진 검증 완료 · AI 호출 0회',{exact:true}).waitFor();
+ assert.equal(preparations,1);
+ assert.equal(executions,0);
+ page.once('dialog',dialog=>dialog.dismiss());
+ await generate.click();
+ assert.equal(executions,0);
+ page.once('dialog',dialog=>dialog.accept());
+ await generate.click();
+ await page.getByLabel('상품명 후보 1',{exact:true}).waitFor();
+ assert.equal(executions,1);
+ assert.equal(await generate.isDisabled(),true);
+ await page.getByLabel('상품명 후보 1',{exact:true}).fill('수정한 바닐라 니트');
+ await page.getByLabel('사진 1 headline',{exact:true}).fill('크림빛 포인트');
+ await page.getByLabel('인스타그램 게시글',{exact:true}).fill('검수한 게시글');
+ assert.equal(await page.getByLabel('상품명 후보 1',{exact:true}).inputValue(),'수정한 바닐라 니트');
+ assert.equal(await page.getByLabel('인스타그램 게시글',{exact:true}).inputValue(),'검수한 게시글');
+ assert.equal(await page.getByLabel('사진 1 headline',{exact:true}).inputValue(),'크림빛 포인트');
+ console.log('Real inventory UI with mocked one-shot generation passed; no external model requests');
  assert.deepEqual(external,[],'External network requests detected');
  assert.deepEqual(errors,[],'Browser runtime errors');
  console.log('Inventory and onboarding browser flow passed');
