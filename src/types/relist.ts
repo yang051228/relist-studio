@@ -3,6 +3,9 @@ export type ImageRole = 'full' | 'brand_label' | 'size_label' | 'detail' | 'defe
 export type ProductCategory = '상의' | '하의' | '외투' | '원피스' | '기타';
 
 export type ProductStatus =
+  | 'draft'
+  | 'selling'
+  | 'sold'
   | 'analyzing'
   | 'analysis_failed'
   | 'pending_review'
@@ -74,6 +77,8 @@ export interface Product {
   condition_grade?: string | null;
   defects?: string | null;
   is_sellable?: boolean;
+  product_name?: string | null;
+  generated_post?: string | null;
   generated_copy?: GeneratedCopy | null;
   final_post_text?: string | null;
   metrics?: ProductMetrics;
@@ -84,6 +89,12 @@ export interface Product {
 export interface SellerProfile {
   id: string;
   shop_name?: string;
+  main_categories?: string[];
+  tone_of_voice?: string;
+  use_emoji?: boolean;
+  shipping_info?: string;
+  post_template?: string;
+  sample_posts?: string[];
   product_types?: string[];
   sales_channels?: string[];
   title_style?: string;
