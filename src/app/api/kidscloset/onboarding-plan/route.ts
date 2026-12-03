@@ -1,3 +1,4 @@
+import {assertCollectionPair} from '@/lib/integration/collection.mjs';
 import {NextRequest,NextResponse} from 'next/server';
 import sharp from 'sharp';
 import {createServerSupabase} from '@/lib/supabase/server';
@@ -31,6 +32,8 @@ export async function POST(req:NextRequest){
    await image.rotate().resize({width:1600,height:1600,fit:'inside',withoutEnlargement:true}).jpeg({quality:80}).toBuffer();
   }catch{return fail(400,'식별 사진을 읽을 수 없습니다.');}
   const reader=createPreviewReader({getOidcToken:async()=>{const token=req.headers.get('x-vercel-oidc-token');if(!token)throw Error('Missing identity');return token;}});
+  const pairs=await reader.readCollectionPairs();
+  try{assertCollectionPair(pairs,input.box,input.customer);}catch{return fail(422,'수거 번호와 고객번호가 실제 수거 시트와 일치하지 않습니다.');}
   const snapshot=await reader.readSnapshot();
   try{
    const plan=planOnboarding({rows:snapshot.rows,photos:snapshot.photos,box:input.box,customer:input.customer,draft:{category:input.draft.category,grade:input.draft.grade,care:input.draft.care,tag:input.draft.tag,photo:true,measurements:input.draft.measurements},confirmedSize:input.confirmedSize,brand:input.brand,description:input.description});
