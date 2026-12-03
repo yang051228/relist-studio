@@ -14,6 +14,7 @@ const STATUS_BADGE: Record<ProductStatus, { label: string; style: string }> = {
   pending_review: { label: '검수 대기', style: 'bg-blue-100 text-blue-700' },
   ready_to_sell: { label: '판매 준비 완료', style: 'bg-indigo-100 text-indigo-700' },
   selling: { label: '판매 중', style: 'bg-emerald-100 text-emerald-700' },
+  published: { label: '게시 완료', style: 'bg-emerald-100 text-emerald-700' },
   sold: { label: '판매 완료', style: 'bg-slate-800 text-white' },
 };
 
@@ -191,7 +192,7 @@ export default function ProductListPage() {
                         {prod.price ? `${prod.price.toLocaleString()}원` : '-'}
                       </td>
                       <td className="p-3.5 text-xs text-slate-500">
-                        {new Date(prod.created_at).toLocaleDateString('ko-KR')}
+                        {prod.created_at && Number.isFinite(Date.parse(prod.created_at)) ? new Date(prod.created_at).toLocaleDateString('ko-KR') : '-'}
                       </td>
                       <td className="p-3.5 text-right">
                         <div className="inline-flex items-center gap-2">
