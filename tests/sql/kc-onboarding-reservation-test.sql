@@ -60,3 +60,28 @@ set role service_role;
 select public.kc_registration_journal('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000013','acquire');
 select public.kc_registration_journal('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000013','release');
 reset role;
+
+\ir ../../docs/kc-sales-queue.sql
+do $$
+declare o uuid:='00000000-0000-4000-8000-000000000001'; o2 uuid:='00000000-0000-4000-8000-000000000002'; result jsonb; rejected boolean; n integer;
+begin
+ if has_function_privilege('anon','public.kc_sales_queue(uuid,text,text)','EXECUTE') or has_function_privilege('authenticated','public.kc_sales_queue(uuid,text,text)','EXECUTE') or not has_function_privilege('service_role','public.kc_sales_queue(uuid,text,text)','EXECUTE') then raise exception 'Sales queue grants invalid'; end if;
+ if public.kc_sales_queue(o,'list')<>'[]'::jsonb then raise exception 'Queue not empty'; end if;
+ perform public.kc_sales_queue(o,'select','9-C999-001');
+ result:=public.kc_sales_queue(o2,'select','9-C999-001');
+ if jsonb_array_length(result)<>1 then raise exception 'Duplicate selection'; end if;
+ if public.kc_sales_queue(o2,'list')<>result then raise exception 'Shared queue mismatch'; end if;
+ for n in 2..30 loop perform public.kc_sales_queue(o,'select','9-C999-'||lpad(n::text,3,'0')); end loop;
+ rejected:=false;
+ begin perform public.kc_sales_queue(o,'select','9-C999-031'); exception when raise_exception then rejected:=true; end;
+ if not rejected then raise exception 'Queue overflow accepted'; end if;
+ perform public.kc_sales_queue(o2,'remove','9-C999-001');
+ result:=public.kc_sales_queue(o2,'remove','9-C999-001');
+ if jsonb_array_length(result)<>29 then raise exception 'Repeated removal changed queue'; end if;
+ rejected:=false;
+ begin perform public.kc_sales_queue(o,'select','9-C999-000'); exception when raise_exception then rejected:=true; end;
+ if not rejected then raise exception 'Invalid serial accepted'; end if;
+end $$;
+set role service_role;
+select public.kc_sales_queue('00000000-0000-4000-8000-000000000001','list');
+reset role;
