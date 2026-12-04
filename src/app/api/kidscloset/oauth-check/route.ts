@@ -13,6 +13,14 @@ export async function GET(req:NextRequest){
   const {data,error}=await supabase.auth.getUser();
   if(error||!data.user)return out(401,{error:'로그인 필요'});
   if(!isInventoryUserAllowed(data.user))return out(403,{error:'접근 제한'});
+  const checks={
+   KC_GOOGLE_OAUTH_CLIENT_ID:!!process.env.KC_GOOGLE_OAUTH_CLIENT_ID?.endsWith('.apps.googleusercontent.com'),
+   KC_GOOGLE_OAUTH_CLIENT_SECRET:!!process.env.KC_GOOGLE_OAUTH_CLIENT_SECRET,
+   KC_GOOGLE_OAUTH_REFRESH_TOKEN:!!process.env.KC_GOOGLE_OAUTH_REFRESH_TOKEN,
+   KC_GOOGLE_OAUTH_EXPECTED_SUB:/^\d{10,30}$/.test(process.env.KC_GOOGLE_OAUTH_EXPECTED_SUB??'')
+  };
+  const invalid=Object.entries(checks).filter(([,ok])=>!ok).map(([key])=>key);
+  if(invalid.length)return out(503,{diagnostic:'CREDENTIAL_FORMAT',invalid,googleWrites:0});
   const provider=createGoogleUserTokenProvider({env:{...process.env,KC_GOOGLE_WRITE_APPROVED:'true',KC_GOOGLE_WRITER_MODE:'USER_OAUTH'}});
   const token=await provider();
   const opts={headers:{Authorization:'Bearer '+token},cache:'no-store' as const,redirect:'error' as const,signal:AbortSignal.timeout(10000)};
