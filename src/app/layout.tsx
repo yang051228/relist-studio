@@ -23,21 +23,18 @@ function OperationalNav({ pathname }: { pathname: string }) {
   };
 
   const navItems = [
-    { href: '/', label: '대시보드' },
-    { href: '/products/new', label: '상품 등록' },
-    { href: '/products/review', label: '연속 검수' },
-    { href: '/products', label: '상품 관리' },
-    { href: '/settings', label: '양식 설정' },
+    { href: '/kidscloset/inventory', label: '재고·판매 관리' },
+    { href: '/kidscloset/onboarding', label: '신규 상품 온보딩' },
   ];
 
   return (
     <header className="bg-white border-b border-slate-200 sticky top-0 z-30">
       <div className="max-w-7xl mx-auto px-4 h-14 flex items-center justify-between gap-4">
-        <Link href="/" className="flex items-center gap-2 font-bold text-slate-900 shrink-0">
+        <Link href="/kidscloset/inventory" className="flex items-center gap-2 font-bold text-slate-900 shrink-0">
           <span className="bg-indigo-600 text-white p-1.5 rounded-lg">
             <Sparkles className="w-4 h-4" />
           </span>
-          <span>Re:List</span>
+          <span>키즈클로젯 스튜디오</span>
         </Link>
 
         <nav className="flex items-center gap-1 sm:gap-2 overflow-x-auto">
