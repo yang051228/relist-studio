@@ -51,7 +51,7 @@ export default function LoginPage() {
         });
         if (error) throw error;
 
-        router.push('/');
+        router.replace('/kidscloset/inventory');
         router.refresh();
       }
     } catch (err: any) {
@@ -73,7 +73,7 @@ export default function LoginPage() {
             {isSignUp ? '판매자 계정 만들기' : '판매자 로그인'}
           </h1>
           <p className="text-sm text-slate-500">
-            중고·빈티지·기부 의류 AI 상품화 및 재고 관리 스튜디오
+            키즈클로젯 전용 의류 온보딩 및 판매 관리 스튜디오
           </p>
         </div>
 
