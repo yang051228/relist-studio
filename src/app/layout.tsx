@@ -25,6 +25,7 @@ function OperationalNav({ pathname }: { pathname: string }) {
   const navItems = [
     { href: '/kidscloset/inventory', label: '재고·판매 관리' },
     { href: '/kidscloset/onboarding', label: '신규 상품 온보딩' },
+    { href: '/kidscloset/password', label: '비밀번호 변경' },
   ];
 
   return (
